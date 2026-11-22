@@ -145,7 +145,8 @@ describe('Server', () => {
 
   it('alarms on the server', () => {
     const t = build()
-    t.resourceCountIs('AWS::CloudWatch::Alarm', 5)
+    // Five server alarms plus the four silent no-healthy-host alarms (see app-slot.test.ts).
+    t.resourceCountIs('AWS::CloudWatch::Alarm', 9)
     alarmWith(t, 'StatusCheckFailed_System', {
       Namespace: 'AWS/EC2',
       Statistic: 'Maximum',
@@ -194,7 +195,9 @@ describe('Server', () => {
     })
     const params = t.toJSON().Parameters as Record<string, { Default?: string }>
     const alertsParam = Object.keys(params).find((k) => params[k].Default === PARAM.alertsTopicArn) as string
-    const all = Object.values(t.findResources('AWS::CloudWatch::Alarm'))
+    const all = Object.values(t.findResources('AWS::CloudWatch::Alarm')).filter(
+      (a) => !String(a.Properties.AlarmName).endsWith('-no-healthy-host'),
+    )
     const actionsOf = (name: string) =>
       JSON.stringify(all.find((a) => a.Properties.MetricName === name)?.Properties.AlarmActions)
     expect(actionsOf('StatusCheckFailed_System')).toMatch(/arn:.*automate:.*ec2:recover/)

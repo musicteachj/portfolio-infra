@@ -27,6 +27,10 @@ describe('bootScript', () => {
     expect(script).toContain('ECS_CONTAINER_STOP_TIMEOUT=120s')
   })
 
+  it('stops any task from running privileged', () => {
+    expect(script).toContain('ECS_DISABLE_PRIVILEGED=true')
+  })
+
   it('writes the ECS config whole so a re-run never duplicates lines', () => {
     expect(lines.some((l) => l.startsWith('cat > /etc/ecs/ecs.config'))).toBe(true)
     const appends = lines.filter((l) => l.includes('>> /etc/ecs/ecs.config'))

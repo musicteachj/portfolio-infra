@@ -45,6 +45,8 @@ export function bootScript(opts: BootScriptOptions): string[] {
     'ECS_ENABLE_TASK_IAM_ROLE=true',
     'ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true',
     'ECS_CONTAINER_STOP_TIMEOUT=120s',
+    // Nothing here needs a privileged container. This stops any task definition, including one a deploy role registers, from running privileged.
+    'ECS_DISABLE_PRIVILEGED=true',
     'ECSEOF',
 
     // Installed first, before anything that can fail. Containers may not reach the instance metadata service. 169.254.170.2 (task credentials) is untouched.

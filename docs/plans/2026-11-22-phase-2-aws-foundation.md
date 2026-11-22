@@ -342,7 +342,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 - [x] **Step 2:** Run them. Expected: FAIL.
 - [x] **Step 3:** Implement. WAF metrics on, sampled requests on, and no WAF logging (cost).
 - [x] **Step 4:** Run the tests and the synth. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the load balancer and the firewall`.
+- [x] **Step 5: Stop (commit):** `feat: the load balancer and the firewall`.
 
 ---
 
@@ -358,7 +358,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 
 **Names Phase 3 relies on:** the service is `<slug>` in cluster `portfolio`. The task definition families are `<slug>-web`, `<slug>-setup` (Open Door and Resume IQ), and `<slug>-cleanup`. The SSM prefix is `/portfolio/<slug>/`.
 
-- [ ] **Step 1: Write the failing tests** (for `packwright` and `opendoor`, plus a template-wide check):
+- [x] **Step 1: Write the failing tests** (for `packwright` and `opendoor`, plus a template-wide check):
   - `'keeps the last five images and scans each push'`: repository `portfolio/packwright`, `ImageScanningConfiguration.ScanOnPush: true`, and a lifecycle rule `countNumber: 5`.
   - `'routes only its own host to its own target group'`: a listener rule with priority 20, a `host-header` condition of exactly `packwright.jameslittlefield.net`, forwarding to target group `packwright`. That group is `TargetType: 'instance'`, `Protocol: 'HTTP'`, `HealthCheckPath: '/health/live'`, interval 15, timeout 5, healthy 2, unhealthy 3, and `deregistration_delay.timeout_seconds` = `90` (`120` for `resumeiq`).
   - `'reads only its own secrets'`: the execution role's policy allows `ssm:GetParameters` only on `arn:aws:ssm:us-east-1:<account>:parameter/portfolio/packwright/*`, and the task role has no policy statements.
@@ -367,10 +367,10 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
   - **Review Focus 5:** `'touches nothing of another app's'`: in the deploy role's policy, every resource that names an app names `packwright`. ECR push actions are on `portfolio/packwright` only, and `iam:PassRole` is on exactly the two `packwright-*` roles, with the condition `iam:PassedToService` = `ecs-tasks.amazonaws.com`. `ecs:CreateService`, `ecs:UpdateService`, `ecs:DescribeServices` apply to `service/portfolio/packwright` only. `ecs:RunTask` applies to `task-definition/packwright-*`, with the condition `ecs:cluster` equal to the cluster's ARN. `ecs:RegisterTaskDefinition` and `ecs:DescribeTaskDefinition` are on `*`, since the API has no resource-level control (the PassRole limit is what keeps them safe). The policy includes `ecr:GetAuthorizationToken` on `*`, and `ecs:DescribeTasks`, `logs:GetLogEvents` on its own log group. Template-wide: no deploy role's policy mentions another slug.
   - `'alarms when it has no healthy host, but only emails once live'`: an alarm named `packwright-no-healthy-host` on `HealthyHostCount` (dimensions: this target group and the load balancer), `LessThanThreshold` 1, `TreatMissingData: 'breaching'`, and no `AlarmActions` while `live: false`. A second test with `live: true` has the alerts topic as its action.
   - `'keeps logs 14 days'`: log group `/portfolio/packwright` with `RetentionInDays: 14`.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement. The target group has no targets until Phase 3's service registers them.
-- [ ] **Step 4:** Write `docs/secrets.md`: one table per app with every SecureString name the app reads, copied from its deploy notes, under `/portfolio/<slug>/`. Note that Open Door's notes proposed `/portfolio/open-door/`. The slug is `opendoor`, and Phase 3 updates Open Door's `DEPLOY.md` to match. Plain values stay in each app's task definition, not here. The PostgreSQL address for the apps is `172.17.0.1:5432`. `FORWARDED_ALLOW_IPS` is the VPC CIDR, `10.20.0.0/16`.
-- [ ] **Step 5:** Run the tests and the synth. Expected: PASS.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement. The target group has no targets until Phase 3's service registers them.
+- [x] **Step 4:** Write `docs/secrets.md`: one table per app with every SecureString name the app reads, copied from its deploy notes, under `/portfolio/<slug>/`. Note that Open Door's notes proposed `/portfolio/open-door/`. The slug is `opendoor`, and Phase 3 updates Open Door's `DEPLOY.md` to match. Plain values stay in each app's task definition, not here. The PostgreSQL address for the apps is `172.17.0.1:5432`. `FORWARDED_ALLOW_IPS` is the VPC CIDR, `10.20.0.0/16`.
+- [x] **Step 5:** Run the tests and the synth. Expected: PASS.
 - [ ] **Step 6: Stop (commit):** `feat: a deploy slot for each app`.
 
 ---

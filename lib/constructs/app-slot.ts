@@ -1,0 +1,211 @@
+import * as cdk from 'aws-cdk-lib'
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch'
+import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions'
+import * as ec2 from 'aws-cdk-lib/aws-ec2'
+import * as ecr from 'aws-cdk-lib/aws-ecr'
+import * as ecs from 'aws-cdk-lib/aws-ecs'
+import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2'
+import * as iam from 'aws-cdk-lib/aws-iam'
+import * as logs from 'aws-cdk-lib/aws-logs'
+import * as sns from 'aws-cdk-lib/aws-sns'
+import { Construct } from 'constructs'
+import type { AppSpec } from '../apps'
+
+const GITHUB_OIDC_HOST = 'token.actions.githubusercontent.com'
+
+export interface AppSlotProps {
+  app: AppSpec
+  cluster: ecs.ICluster
+  vpc: ec2.IVpc
+  listener: elbv2.IApplicationListener
+  alerts: sns.ITopic
+  oidcProviderArn: string
+}
+
+// Everything one app needs before its first deploy: an image repository, logs, roles, a route
+// from its host, and a no-healthy-host alarm. The deploy workflow registers task definitions and
+// the service outside CDK, so nothing here is granted automatically: every permission is written out.
+export class AppSlot extends Construct {
+  public readonly repository: ecr.Repository
+  public readonly logGroup: logs.LogGroup
+  public readonly executionRole: iam.Role
+  public readonly taskRole: iam.Role
+  public readonly deployRole: iam.Role
+  public readonly targetGroup: elbv2.ApplicationTargetGroup
+  public readonly noHealthyHostAlarm: cloudwatch.Alarm
+
+  constructor(scope: Construct, id: string, props: AppSlotProps) {
+    super(scope, id)
+    const { app } = props
+    const slug = app.slug
+    const stack = cdk.Stack.of(this)
+
+    // The name is fixed and the stack is rebuildable, so RETAIN would make a rebuild fail with
+    // "already exists". Each app's CI rebuilds the images. emptyOnDelete adds a small custom-resource
+    // Lambda that empties the repository before CloudFormation deletes it.
+    this.repository = new ecr.Repository(this, 'Repository', {
+      repositoryName: `portfolio/${slug}`,
+      imageScanOnPush: true,
+      lifecycleRules: [{ maxImageCount: 5 }],
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      emptyOnDelete: true,
+    })
+
+    this.logGroup = new logs.LogGroup(this, 'LogGroup', {
+      logGroupName: `/portfolio/${slug}`,
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    })
+
+    // Only tasks from this account can assume the two task roles (confused-deputy guard).
+    const ecsTasks = new iam.ServicePrincipal('ecs-tasks.amazonaws.com', {
+      conditions: { StringEquals: { 'aws:SourceAccount': stack.account } },
+    })
+
+    // Pulls the image, reads this app's secrets, and writes its logs. Nothing else.
+    this.executionRole = new iam.Role(this, 'ExecutionRole', {
+      roleName: `${slug}-execution`,
+      assumedBy: ecsTasks,
+      inlinePolicies: {
+        execution: new iam.PolicyDocument({
+          statements: [
+            new iam.PolicyStatement({
+              actions: ['ssm:GetParameters'],
+              resources: [`arn:aws:ssm:${stack.region}:${stack.account}:parameter/portfolio/${slug}/*`],
+            }),
+            new iam.PolicyStatement({ actions: ['ecr:GetAuthorizationToken'], resources: ['*'] }),
+            new iam.PolicyStatement({
+              actions: ['ecr:BatchGetImage', 'ecr:GetDownloadUrlForLayer'],
+              resources: [this.repository.repositoryArn],
+            }),
+            // The group's ARN ends in ":*", which covers its streams.
+            new iam.PolicyStatement({
+              actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
+              resources: [this.logGroup.logGroupArn],
+            }),
+          ],
+        }),
+      },
+    })
+
+    // The app's own identity at runtime: no AWS permissions at all.
+    this.taskRole = new iam.Role(this, 'TaskRole', { roleName: `${slug}-task`, assumedBy: ecsTasks })
+
+    this.deployRole = new iam.Role(this, 'DeployRole', {
+      roleName: `${slug}-deploy`,
+      assumedBy: new iam.WebIdentityPrincipal(props.oidcProviderArn, {
+        StringEquals: {
+          [`${GITHUB_OIDC_HOST}:aud`]: 'sts.amazonaws.com',
+          [`${GITHUB_OIDC_HOST}:sub`]: `repo:${app.repo}:environment:production`,
+        },
+      }),
+      maxSessionDuration: cdk.Duration.hours(1),
+      inlinePolicies: {
+        deploy: new iam.PolicyDocument({
+          statements: [
+            new iam.PolicyStatement({ actions: ['ecr:GetAuthorizationToken'], resources: ['*'] }),
+            new iam.PolicyStatement({
+              actions: [
+                'ecr:BatchCheckLayerAvailability',
+                'ecr:InitiateLayerUpload',
+                'ecr:UploadLayerPart',
+                'ecr:CompleteLayerUpload',
+                'ecr:PutImage',
+                'ecr:BatchGetImage',
+                'ecr:GetDownloadUrlForLayer',
+                'ecr:DescribeImages',
+              ],
+              resources: [this.repository.repositoryArn],
+            }),
+            // These two have no resource-level permissions. PassRole (below) limits which roles a
+            // task definition from this role can use, but it could still mount host paths on the
+            // shared server (privileged mode is disabled at the ECS agent). A compromised deploy of
+            // one app is therefore treated as able to reach the host. Mitigations: the protected
+            // `production` GitHub environment, and the decision recorded in the design.
+            new iam.PolicyStatement({
+              actions: ['ecs:RegisterTaskDefinition', 'ecs:DescribeTaskDefinition'],
+              resources: ['*'],
+            }),
+            new iam.PolicyStatement({
+              actions: ['iam:PassRole'],
+              resources: [this.executionRole.roleArn, this.taskRole.roleArn],
+              conditions: { StringEquals: { 'iam:PassedToService': 'ecs-tasks.amazonaws.com' } },
+            }),
+            // The condition keeps this role's service on this app's own task definition families.
+            new iam.PolicyStatement({
+              actions: ['ecs:CreateService', 'ecs:UpdateService'],
+              resources: [`arn:aws:ecs:${stack.region}:${stack.account}:service/portfolio/${slug}`],
+              conditions: {
+                ArnLike: {
+                  'ecs:task-definition': `arn:aws:ecs:${stack.region}:${stack.account}:task-definition/${slug}-*`,
+                },
+              },
+            }),
+            // Separate and unconditioned: DescribeServices does not support ecs:task-definition.
+            new iam.PolicyStatement({
+              actions: ['ecs:DescribeServices'],
+              resources: [`arn:aws:ecs:${stack.region}:${stack.account}:service/portfolio/${slug}`],
+            }),
+            new iam.PolicyStatement({
+              actions: ['ecs:RunTask'],
+              resources: [`arn:aws:ecs:${stack.region}:${stack.account}:task-definition/${slug}-*`],
+              conditions: { ArnEquals: { 'ecs:cluster': props.cluster.clusterArn } },
+            }),
+            new iam.PolicyStatement({
+              actions: ['ecs:DescribeTasks'],
+              resources: [`arn:aws:ecs:${stack.region}:${stack.account}:task/portfolio/*`],
+            }),
+            new iam.PolicyStatement({
+              actions: ['logs:GetLogEvents'],
+              resources: [
+                `arn:aws:logs:${stack.region}:${stack.account}:log-group:/portfolio/${slug}:log-stream:*`,
+              ],
+            }),
+          ],
+        }),
+      },
+    })
+
+    // No targets here: the service Phase 3 creates registers its tasks. ECS replaces the port
+    // with the host port it picks.
+    this.targetGroup = new elbv2.ApplicationTargetGroup(this, 'TargetGroup', {
+      targetGroupName: slug,
+      vpc: props.vpc,
+      targetType: elbv2.TargetType.INSTANCE,
+      protocol: elbv2.ApplicationProtocol.HTTP,
+      port: app.containerPort,
+      healthCheck: {
+        path: app.livenessPath,
+        interval: cdk.Duration.seconds(15),
+        timeout: cdk.Duration.seconds(5),
+        healthyThresholdCount: 2,
+        unhealthyThresholdCount: 3,
+        healthyHttpCodes: '200',
+      },
+      deregistrationDelay: cdk.Duration.seconds(app.deregistrationDelaySeconds),
+    })
+
+    new elbv2.ApplicationListenerRule(this, 'Rule', {
+      listener: props.listener,
+      priority: app.listenerPriority,
+      conditions: [elbv2.ListenerCondition.hostHeaders([app.host])],
+      action: elbv2.ListenerAction.forward([this.targetGroup]),
+    })
+
+    // Missing data counts as a breach: a target group with no tasks reports nothing.
+    this.noHealthyHostAlarm = new cloudwatch.Alarm(this, 'NoHealthyHost', {
+      alarmName: `${slug}-no-healthy-host`,
+      metric: this.targetGroup.metrics.healthyHostCount({
+        statistic: 'Minimum',
+        period: cdk.Duration.seconds(60),
+      }),
+      evaluationPeriods: 2,
+      datapointsToAlarm: 2,
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+    })
+    // Email only once the app is live, so building the slot does not page anyone.
+    if (app.live) this.noHealthyHostAlarm.addAlarmAction(new cwActions.SnsAction(props.alerts))
+  }
+}

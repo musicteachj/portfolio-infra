@@ -7,6 +7,7 @@ import { DependencyGroup } from 'constructs'
 import type { Construct } from 'constructs'
 import { APPS } from './apps'
 import { CONFIG } from './config'
+import { AppSlot } from './constructs/app-slot'
 import { Edge } from './constructs/edge'
 import { Postgres } from './constructs/postgres'
 import { Server } from './constructs/server'
@@ -75,6 +76,19 @@ export class AppsStack extends cdk.Stack {
       apps: APPS,
       anthropicRanges: [...CONFIG.anthropicRanges],
     })
+
+    // Built from the account ID: the provider lives in the Baseline stack, which this one does not import.
+    const oidcProviderArn = `arn:aws:iam::${this.account}:oidc-provider/token.actions.githubusercontent.com`
+    for (const app of APPS) {
+      new AppSlot(this, `Slot-${app.slug}`, {
+        app,
+        cluster: this.cluster,
+        vpc: this.vpc,
+        listener: this.edge.https,
+        alerts: this.alerts,
+        oidcProviderArn,
+      })
+    }
 
     new ssm.StringParameter(this, 'VpcCidrParam', {
       parameterName: PARAM.vpcCidr,
