@@ -9,6 +9,7 @@ import { APPS } from './apps'
 import { CONFIG } from './config'
 import { AppSlot } from './constructs/app-slot'
 import { Edge } from './constructs/edge'
+import { JobAlerts } from './constructs/job-alerts'
 import { Postgres } from './constructs/postgres'
 import { Server } from './constructs/server'
 import { Firewall } from './constructs/waf'
@@ -89,6 +90,9 @@ export class AppsStack extends cdk.Stack {
         oidcProviderArn,
       })
     }
+
+    // The rules and alarms publish to the imported topic; its policy is in the Baseline stack.
+    new JobAlerts(this, 'JobAlerts', { cluster: this.cluster, alb: this.edge.alb, alerts: this.alerts })
 
     new ssm.StringParameter(this, 'VpcCidrParam', {
       parameterName: PARAM.vpcCidr,

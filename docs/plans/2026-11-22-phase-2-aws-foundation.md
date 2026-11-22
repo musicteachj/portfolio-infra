@@ -400,7 +400,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 - [x] **Step 2:** Run them. Expected: FAIL.
 - [x] **Step 3:** Implement. Deploy `fallback/site` with `BucketDeployment`. The bucket and distribution are `RETAIN`.
 - [x] **Step 4:** Run the tests and the synth. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the fallback site and failover pairs`.
+- [x] **Step 5: Stop (commit):** `feat: the fallback site and failover pairs`.
 
 ---
 
@@ -412,15 +412,15 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 **Interfaces:**
 - Produces: a Scheduler schedule group `portfolio-jobs`. Phase 3 puts every app's hourly job in it and starts each task with `group: 'scheduled'`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'tells James when a scheduled job exits non-zero'`: an `AWS::Events::Rule` matching `source: ['aws.ecs']`, `detail-type: ['ECS Task State Change']`, `detail.group: ['scheduled']`, `detail.lastStatus: ['STOPPED']`, `detail.containers.exitCode: [{ 'anything-but': 0 }]`, targeting the alerts topic.
   - `'and when one fails to start'`: a second rule with `detail.stopCode: ['TaskFailedToStart']` and the same group.
   - `'and when the scheduler cannot launch it'`: a schedule group named `portfolio-jobs`, and an alarm on `AWS/Scheduler` `TargetErrorCount` for that group above 0.
   - `'alarms on load balancer 5xx'`: an alarm on `HTTPCode_ELB_5XX_Count`, sum of at least 10 over 5 minutes, 2 periods, to the topic.
   - The topic's policy lets `events.amazonaws.com` publish.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run everything: `npm test`, `npm run typecheck`, `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run everything: `npm test`, `npm run typecheck`, `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
 - [ ] **Step 5: Stop (commit):** `feat: alerts for failed scheduled jobs and load balancer errors`.
 - [ ] **Step 6: PR checkpoint.** If the repo is on GitHub (Task 1 Step 7), stop for James's OK to push the branch and open a PR into `main`, and suggest a review before merging.
 

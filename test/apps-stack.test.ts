@@ -1,7 +1,8 @@
 import * as cdk from 'aws-cdk-lib'
-import { Template } from 'aws-cdk-lib/assertions'
+import { Match, Template } from 'aws-cdk-lib/assertions'
 import { describe, expect, it } from 'vitest'
 import { AppsStack } from '../lib/apps-stack'
+import { BaselineStack } from '../lib/baseline-stack'
 import { CONFIG } from '../lib/config'
 import { PARAM } from '../lib/shared-params'
 
@@ -46,7 +47,7 @@ describe('AppsStack', () => {
     const alarms = Object.values(t.findResources('AWS::CloudWatch::Alarm')).filter(
       (a: any) => !String(a.Properties.AlarmName).endsWith('-no-healthy-host'),
     )
-    expect(alarms.length).toBe(5)
+    expect(alarms.length).toBe(7)
     const params = t.toJSON().Parameters as Record<string, { Default?: string }>
     const alertsParam = Object.keys(params).find((k) => params[k].Default === PARAM.alertsTopicArn) as string
     for (const a of alarms) {
@@ -59,6 +60,96 @@ describe('AppsStack', () => {
     const { t } = build()
     t.hasResourceProperties('AWS::SSM::Parameter', { Name: PARAM.vpcCidr, Type: 'String', Value: CONFIG.vpcCidr })
     t.hasResourceProperties('AWS::SSM::Parameter', { Name: PARAM.clusterName, Type: 'String', Value: 'portfolio' })
+  })
+
+  it('tells James when a scheduled job exits non-zero', () => {
+    const { t } = build()
+    t.hasResourceProperties('AWS::Events::Rule', {
+      Name: 'portfolio-scheduled-job-failed',
+      EventPattern: {
+        source: ['aws.ecs'],
+        'detail-type': ['ECS Task State Change'],
+        detail: {
+          group: ['scheduled'],
+          lastStatus: ['STOPPED'],
+          containers: { exitCode: [{ 'anything-but': 0 }] },
+        },
+      },
+      Targets: Match.arrayWith([Match.objectLike({ Arn: Match.anyValue(), InputTransformer: Match.anyValue() })]),
+    })
+  })
+
+  it('and when one fails to start', () => {
+    const { t } = build()
+    t.hasResourceProperties('AWS::Events::Rule', {
+      Name: 'portfolio-scheduled-job-failed-to-start',
+      EventPattern: {
+        source: ['aws.ecs'],
+        'detail-type': ['ECS Task State Change'],
+        detail: { group: ['scheduled'], stopCode: ['TaskFailedToStart'] },
+      },
+    })
+  })
+
+  it('and when the scheduler cannot launch it', () => {
+    const { t } = build()
+    t.hasResourceProperties('AWS::Scheduler::ScheduleGroup', { Name: 'portfolio-jobs' })
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'portfolio-jobs-target-errors',
+      Namespace: 'AWS/Scheduler',
+      MetricName: 'TargetErrorCount',
+      Dimensions: [{ Name: 'ScheduleGroup', Value: 'portfolio-jobs' }],
+      Statistic: 'Sum',
+      Period: 300,
+      Threshold: 0,
+      ComparisonOperator: 'GreaterThanThreshold',
+      EvaluationPeriods: 1,
+      DatapointsToAlarm: 1,
+      TreatMissingData: 'notBreaching',
+    })
+  })
+
+  it('alarms on load balancer 5xx', () => {
+    const { t } = build()
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'portfolio-alb-5xx',
+      Namespace: 'AWS/ApplicationELB',
+      MetricName: 'HTTPCode_ELB_5XX_Count',
+      Dimensions: [{ Name: 'LoadBalancer', Value: Match.anyValue() }],
+      Statistic: 'Sum',
+      Period: 300,
+      Threshold: 10,
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+      EvaluationPeriods: 2,
+      DatapointsToAlarm: 2,
+      TreatMissingData: 'notBreaching',
+    })
+  })
+
+  it('sends the new rules and alarms to the alerts topic', () => {
+    const { t } = build()
+    const params = t.toJSON().Parameters as Record<string, { Default?: string }>
+    const alertsParam = Object.keys(params).find((k) => params[k].Default === PARAM.alertsTopicArn) as string
+    for (const name of ['portfolio-scheduled-job-failed', 'portfolio-scheduled-job-failed-to-start']) {
+      const [rule] = Object.values(t.findResources('AWS::Events::Rule', { Properties: { Name: name } }))
+      expect(JSON.stringify((rule as any).Properties.Targets[0].Arn)).toContain(alertsParam)
+    }
+    for (const name of ['portfolio-jobs-target-errors', 'portfolio-alb-5xx']) {
+      const [alarm] = Object.values(t.findResources('AWS::CloudWatch::Alarm', { Properties: { AlarmName: name } }))
+      expect(JSON.stringify((alarm as any).Properties.AlarmActions)).toContain(alertsParam)
+    }
+  })
+
+  it("lets events.amazonaws.com publish to the topic (the policy lives in the Baseline stack)", () => {
+    const app = new cdk.App()
+    const baseline = new BaselineStack(app, 'TestBaseline', { env, alertEmail: 'test@example.com' })
+    Template.fromStack(baseline).hasResourceProperties('AWS::SNS::TopicPolicy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({ Effect: 'Allow', Action: 'sns:Publish', Principal: { Service: 'events.amazonaws.com' } }),
+        ]),
+      },
+    })
   })
 
   it('exposes vpc, cluster, server, and alerts', () => {
