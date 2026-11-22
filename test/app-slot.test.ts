@@ -43,7 +43,7 @@ function statements(name: string): any[] {
 }
 
 function stmtFor(name: string, action: string): any {
-  const found = statements(name).filter((s) => [].concat(s.Action).includes(action as never))
+  const found = statements(name).filter((s) => s.Effect !== 'Deny' && [].concat(s.Action).includes(action as never))
   expect(found, `${action} on ${name}`).toHaveLength(1)
   return found[0]
 }
@@ -201,6 +201,12 @@ describe('AppSlot', () => {
     const reg = stmtFor(name, 'ecs:RegisterTaskDefinition')
     expect(reg.Action).toEqual(['ecs:RegisterTaskDefinition', 'ecs:DescribeTaskDefinition'])
     expect(reg.Resource).toBe('*')
+
+    const deny = statements(name).filter((s) => s.Effect === 'Deny')
+    expect(deny).toHaveLength(1)
+    expect(deny[0].Action).toBe('ecs:RegisterTaskDefinition')
+    expect(deny[0].Resource).toBe('*')
+    expect(deny[0].Condition).toEqual({ StringEquals: { 'ecs:privileged': 'true' } })
 
     const pass = stmtFor(name, 'iam:PassRole')
     expect(pass.Condition).toEqual({ StringEquals: { 'iam:PassedToService': 'ecs-tasks.amazonaws.com' } })

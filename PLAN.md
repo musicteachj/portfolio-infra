@@ -217,6 +217,12 @@ For each app, in order (Packwright, Open Door, Resume IQ, Folio):
 - **Folio:**
   - The host folders `/data/folio/storage` and `/data/folio/chroma` are owned by uid 10001, set in the instance user data. Otherwise the app refuses to start.
   - The cleanup task needs `JWT_SECRET_KEY`.
+- **From the Phase 2 reviews (2026-11-22), for Phase 3:**
+  - Each repo's `production` environment requires James's approval (reviewer) before a deploy runs, limited to `main`.
+  - Scheduled jobs (EventBridge Scheduler) run a task definition ARN with an explicit revision, never the bare family.
+  - `create-service` and `update-service` always pass the full task-definition revision ARN (the deploy role's `ecs:task-definition` condition denies calls without it).
+  - Services and task definitions are created by each app's deploy workflow; slugs are `opendoor`, `packwright`, `resumeiq`, `folio`; secrets are listed in `docs/secrets.md`; nothing secret goes in a task definition's plain environment.
+  - Stateful services (Folio) use the placement constraint `attribute:data-mounted == true`, like PostgreSQL.
 
 ## Phase 4: portfolio links
 
@@ -240,3 +246,4 @@ Decisions live in the design's sections 7, 8, and 10. Add new ones there, with t
 - 2026-11-19: Folio seeds at startup from a free embeddings file. Dependabot: security fixes only for Folio and Packwright. Plans are executed subagent-driven (James).
 - 2026-11-19: Packwright allows Turnstile test keys in production only when every hostname is local, and keys its visitor hash with `AUDIT_IP_HASH_KEY` (design section 8).
 - 2026-11-20: Resume IQ allows Turnstile test keys in production only when every `ALLOWED_HOSTS` entry is local, the same rule as Packwright (design section 8).
+- 2026-11-22: a compromised deploy of one app is treated as reaching the shared server; every repo's production environment requires James's approval, privileged containers are refused, schedules pin revisions (design section 8).

@@ -119,12 +119,20 @@ export class AppSlot extends Construct {
             }),
             // These two have no resource-level permissions. PassRole (below) limits which roles a
             // task definition from this role can use, but it could still mount host paths on the
-            // shared server (privileged mode is disabled at the ECS agent). A compromised deploy of
-            // one app is therefore treated as able to reach the host. Mitigations: the protected
-            // `production` GitHub environment, and the decision recorded in the design.
+            // shared server. A compromised deploy of one app is therefore treated as able to reach
+            // the host. Two layers refuse privileged containers: the ECS agent setting
+            // ECS_DISABLE_PRIVILEGED=true and the IAM deny below. The remaining mitigations are the
+            // protected `production` GitHub environment (James's approval) and pinned schedule
+            // revisions. See the design's decisions log entry dated 2026-11-22.
             new iam.PolicyStatement({
               actions: ['ecs:RegisterTaskDefinition', 'ecs:DescribeTaskDefinition'],
               resources: ['*'],
+            }),
+            new iam.PolicyStatement({
+              effect: iam.Effect.DENY,
+              actions: ['ecs:RegisterTaskDefinition'],
+              resources: ['*'],
+              conditions: { StringEquals: { 'ecs:privileged': 'true' } },
             }),
             new iam.PolicyStatement({
               actions: ['iam:PassRole'],
