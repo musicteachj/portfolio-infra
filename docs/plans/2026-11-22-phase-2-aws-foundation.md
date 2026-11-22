@@ -200,7 +200,7 @@ Claude runs every command it can, each AWS change after James's OK. James does t
 - [x] **Step 2:** Run `npx vitest run test/baseline-stack.test.ts`. Expected: FAIL.
 - [x] **Step 3:** Implement `BaselineStack`. Before writing the S3 actions, read `my-portfolio/scripts/deploy-s3.mjs` and match them to what it calls. If it needs another S3 action, add it to both the test and the policy, on the bucket only.
 - [x] **Step 4:** Run the tests and `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the account baseline stack`.
+- [x] **Step 5: Stop (commit):** `feat: the account baseline stack`.
 
 ---
 
@@ -222,7 +222,7 @@ Claude runs every command it can, each AWS change after James's OK. James does t
 - [x] **Step 2:** Run it. Expected: FAIL.
 - [x] **Step 3:** Implement. Use `HostedZone.fromHostedZoneAttributes` with `CONFIG.hostedZoneId` (no context lookups). Give the DLM role the AWS managed policy `service-role/AWSDataLifecycleManagerServiceRole`. Set `RemovalPolicy.RETAIN` on the certificate too.
 - [x] **Step 4:** Run the tests and the synth. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the long-lived stack with the retained data volume`.
+- [x] **Step 5: Stop (commit):** `feat: the long-lived stack with the retained data volume`.
 
 ---
 
@@ -256,7 +256,7 @@ What the script does, in order:
 - [x] **Step 2:** Run it. Expected: FAIL.
 - [x] **Step 3:** Implement `bootScript`.
 - [x] **Step 4:** Run it. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the server boot script`.
+- [x] **Step 5: Stop (commit):** `feat: the server boot script`.
 
 ---
 
@@ -282,7 +282,7 @@ What the script does, in order:
 - [x] **Step 2:** Run them. Expected: FAIL.
 - [x] **Step 3:** Implement. The launch template carries the metadata options and is attached to the instance by `LaunchTemplate` ID and version (an escape hatch on `CfnInstance`). Set `userDataCausesReplacement: false`. The user data is `bootScript({ clusterName: 'portfolio', dataVolumeId, region })`. Use device name `/dev/sdf` for the attachment.
 - [x] **Step 4:** Run the tests and the synth. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the server and the cluster`.
+- [x] **Step 5: Stop (commit):** `feat: the server and the cluster`.
 
 ---
 
@@ -300,17 +300,17 @@ The container: image `pgvector/pgvector:pg17` **pinned by digest** (the implemen
 
 The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `DesiredCount: 1`, `DeploymentConfiguration` `MinimumHealthyPercent: 0`, `MaximumPercent: 100`. It's L1 because the L2 `Ec2Service` expects capacity CDK manages, and this cluster's capacity is the standalone instance.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'listens only on the Docker bridge'`: the container's command contains `listen_addresses=172.17.0.1`, and `NetworkMode` is `host`.
   - `'never runs two copies on one data folder'`: the service has `MinimumHealthyPercent: 0`, `MaximumPercent: 100`, `DesiredCount: 1`.
   - `'keeps its data on the retained volume'`: a host volume with `SourcePath: '/data/postgres'`, mounted at `/var/lib/postgresql/data`.
   - `'takes its password from SSM, never from plain environment'`: `Secrets` has `POSTGRES_PASSWORD` from an ARN ending `parameter/portfolio/postgres/superuser-password`, and no `Environment` entry holds `PASSWORD`.
   - `'is hardened'`: `ReadonlyRootFilesystem: true`, `LinuxParameters.Capabilities.Drop` includes `ALL`, `DockerSecurityOptions` includes `no-new-privileges`, `User: '999:999'`, and the image contains `@sha256:`.
   - `'logs no statements'`: the command contains `log_statement=none`.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4: Check the container locally before trusting it.** Run the pinned image with the same flags (`--read-only`, `--tmpfs` for both paths, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 999:999`, a temporary data directory owned by 999, and a throwaway password). Confirm `pg_isready` passes and `CREATE EXTENSION vector` works as the superuser. Use a free port: 5432 may be taken by another project, so don't stop anything you didn't start. Remove the container and the folder afterwards. If the read-only root or the dropped capabilities stop it from starting, report the error instead of loosening the flags silently.
-- [ ] **Step 5:** Run the tests. Expected: PASS.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4: Check the container locally before trusting it.** Run the pinned image with the same flags (`--read-only`, `--tmpfs` for both paths, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 999:999`, a temporary data directory owned by 999, and a throwaway password). Confirm `pg_isready` passes and `CREATE EXTENSION vector` works as the superuser. Use a free port: 5432 may be taken by another project, so don't stop anything you didn't start. Remove the container and the folder afterwards. If the read-only root or the dropped capabilities stop it from starting, report the error instead of loosening the flags silently.
+- [x] **Step 5:** Run the tests. Expected: PASS.
 - [ ] **Step 6: Stop (commit):** `feat: PostgreSQL 17 with pgvector on the bridge`.
 
 ---

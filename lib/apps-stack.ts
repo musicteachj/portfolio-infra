@@ -6,6 +6,7 @@ import * as ssm from 'aws-cdk-lib/aws-ssm'
 import { DependencyGroup } from 'constructs'
 import type { Construct } from 'constructs'
 import { CONFIG } from './config'
+import { Postgres } from './constructs/postgres'
 import { Server } from './constructs/server'
 import { PARAM } from './shared-params'
 
@@ -57,6 +58,8 @@ export class AppsStack extends cdk.Stack {
     // The cluster name in user data is a literal, so CloudFormation cannot infer the order.
     // The agent must find the cluster at first boot.
     this.server.instance.node.addDependency(this.cluster)
+
+    new Postgres(this, 'Postgres', { cluster: this.cluster, server: this.server })
 
     new ssm.StringParameter(this, 'VpcCidrParam', {
       parameterName: PARAM.vpcCidr,

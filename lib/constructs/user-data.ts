@@ -9,7 +9,9 @@ const AGENT_CONFIG_PATH = '/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatc
 
 /** What the CloudWatch agent publishes: mem_used_percent and disk_used_percent (InstanceId, path, fstype). */
 export const cloudWatchAgentConfig = {
-  agent: { metrics_collection_interval: 60 },
+  // Explicitly root: a package-created host user (even the agent's own cwagent) could hold uid 999,
+  // and the uid 999 IMDS block below must never hit the agent, which needs IMDS.
+  agent: { metrics_collection_interval: 60, run_as_user: 'root' },
   metrics: {
     namespace: 'CWAgent',
     // A literal string: the agent substitutes the instance id itself.
@@ -26,6 +28,10 @@ export const DATA_MOUNTED_VALUE = 'true'
 const ATTR_LINE = `ECS_INSTANCE_ATTRIBUTES=${JSON.stringify({ [DATA_MOUNTED_ATTRIBUTE]: DATA_MOUNTED_VALUE })}`
 
 const IPT = 'iptables -C DOCKER-USER -i docker+ -d 169.254.169.254/32 -j DROP || iptables -I DOCKER-USER 1 -i docker+ -d 169.254.169.254/32 -j DROP'
+
+// Host-network containers (PostgreSQL) bypass DOCKER-USER, so they are blocked by uid instead.
+// The postgres user inside the container is host uid 999 (there are no user namespaces).
+const IPT_OUTPUT = 'iptables -C OUTPUT -d 169.254.169.254/32 -m owner --uid-owner 999 -j DROP || iptables -I OUTPUT 1 -d 169.254.169.254/32 -m owner --uid-owner 999 -j DROP'
 
 /** Shell lines for the instance's user data. Each element is one line, run as root. */
 export function bootScript(opts: BootScriptOptions): string[] {
@@ -52,6 +58,7 @@ export function bootScript(opts: BootScriptOptions): string[] {
     'Type=oneshot',
     'RemainAfterExit=yes',
     `ExecStart=/bin/sh -c '${IPT}'`,
+    `ExecStart=/bin/sh -c '${IPT_OUTPUT}'`,
     '',
     '[Install]',
     'WantedBy=multi-user.target',

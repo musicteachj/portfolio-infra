@@ -126,6 +126,17 @@ describe('bootScript', () => {
         for (const l of lines) expect(l).not.toContain('169.254.170.2')
   })
 
+  it('also blocks the metadata service for uid 999, the host-network PostgreSQL user, with an idempotent guard', () => {
+    const rule = 'OUTPUT -d 169.254.169.254/32 -m owner --uid-owner 999 -j DROP'
+    const line = lines.find((l) => l.startsWith('ExecStart=') && l.includes('--uid-owner 999'))
+    expect(line).toBeDefined()
+    expect(line).toContain(`iptables -C ${rule} || iptables -I OUTPUT 1 -d 169.254.169.254/32 -m owner --uid-owner 999 -j DROP`)
+  })
+
+  it('runs the CloudWatch agent as root so the uid 999 block never hits it', () => {
+    expect((agentJsonFromScript() as any).agent.run_as_user).toBe('root')
+  })
+
   it('reports memory and both disks, from the JSON the script writes', () => {
     const cfg = agentJsonFromScript() as any
     expect(cfg).toEqual(JSON.parse(JSON.stringify(cloudWatchAgentConfig)))

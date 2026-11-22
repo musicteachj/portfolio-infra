@@ -130,7 +130,14 @@ describe('Server', () => {
         ':iam::aws:policy/CloudWatchAgentServerPolicy',
       ].sort(),
     )
-    t.resourceCountIs('AWS::IAM::Policy', 0)
+    // No inline policy is attached to the server's own role (the Postgres execution role has one).
+    const serverRoleId = Object.entries(t.findResources('AWS::IAM::Role')).find(([, r]) =>
+      JSON.stringify(r.Properties.AssumeRolePolicyDocument).includes('ec2.amazonaws.com'),
+    )?.[0]
+    expect(serverRoleId).toBeDefined()
+    for (const p of Object.values(t.findResources('AWS::IAM::Policy'))) {
+      expect(JSON.stringify(p.Properties.Roles)).not.toContain(String(serverRoleId))
+    }
   })
 
   it('alarms on the server', () => {
