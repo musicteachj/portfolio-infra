@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+import { APPS } from '../lib/apps'
+import { CONFIG } from '../lib/config'
+
+describe('apps', () => {
+  it('lists the four apps with unique slugs, hosts, and listener priorities', () => {
+    expect(APPS).toHaveLength(4)
+    expect(APPS.map((a) => a.slug)).toEqual(['opendoor', 'packwright', 'resumeiq', 'folio'])
+    for (const a of APPS) expect(a.host).toBe(`${a.slug}.jameslittlefield.net`)
+    expect(new Set(APPS.map((a) => a.listenerPriority)).size).toBe(APPS.length)
+  })
+
+  it('starts with no app live', () => {
+    expect(APPS.every((a) => !a.live)).toBe(true)
+  })
+
+  it('every expensive path is a valid anchored regex of at most 200 characters, and there are at most 10 in all', () => {
+    const all = APPS.flatMap((a) => a.expensivePaths)
+    for (const p of all) {
+      expect(() => new RegExp(p)).not.toThrow()
+      expect(p.startsWith('^')).toBe(true)
+      expect(p.length).toBeLessThanOrEqual(200)
+    }
+    expect(all.length).toBeLessThanOrEqual(10)
+  })
+
+  it('keeps Anthropic out of no rule by accident', () => {
+    expect(CONFIG.anthropicRanges).toEqual(['160.79.104.0/21', '153.61.208.0/20'])
+  })
+})

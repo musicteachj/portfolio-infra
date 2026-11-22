@@ -1,0 +1,332 @@
+# Phase 3: Deploy and Go-Live Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Put each app live on its subdomain, in order (Packwright, Open Door, Resume IQ, Folio), each one deployed from its `main` branch by its own workflow and passing every go-live check before its portfolio link turns on.
+
+**Architecture:** Phase 2 built the foundation and one deploy slot per app (ECR `portfolio/<slug>`, roles `<slug>-execution`, `<slug>-task`, and `<slug>-deploy`, target group `<slug>`, alarm `<slug>-no-healthy-host`).
+- **Each app repo** gains `deploy/ecs/*.json` (its task definitions and service) and a deploy job at the end of its CI workflow. On a push to `main`, after CI passes, the job builds the image, registers the task definitions, runs the setup task if there is one, creates or updates the service, and smoke-tests it.
+- **`portfolio-infra`** gains the hourly job schedules and, per app, `live: true`. That turns on the app's alarm emails and its DNS failover pair.
+- **Every app first goes out with its AI budget at $0,** so nothing can spend money until its checks pass.
+
+**Tech Stack:** GitHub Actions (OIDC to AWS), AWS CLI v2, `jq`, AWS CDK (`portfolio-infra`), each app's own stack.
+
+**Spec:** `docs/design/2026-11-18-portfolio-apps-aws-deployment-design.md` (5.5 Deploys and Scheduled jobs, 5.9 steps 2 to 5 and the go-live checks, 5.10 security go-live checks). Also `PLAN.md` ("Notes from the Phase 1 PR reviews"), `docs/plans/2026-11-22-phase-2-aws-foundation.md` (the names this phase plugs into), `docs/secrets.md`, and each app's deploy notes: `packwright/docs/plans/2026-11-19-portfolio-demo-readiness.md` ("Deferred to Phase 2/3"), `open-door/docs/DEPLOY.md`, `smart-resume-builder/docs/DEPLOYMENT.md`, `brand-content-studio/docs/DEPLOY.md`.
+
+**Starts when:** Phase 2's Task 12 checks have passed.
+
+## Global Constraints
+
+- **Approval stops.**
+  - Every commit, push, PR, merge into `main`, and AWS or GitHub change needs James's explicit OK, one action at a time.
+  - Claude runs the commands itself after that OK (James, 2026-11-22).
+  - James does only browser sign-ins, typing secret values, and third-party consoles.
+- **Each app repo's own `CLAUDE.md` rules apply** inside that repo: its review ladder, its changelog, its branch flow (feature branch into `dev`, then the release into `main`).
+- **No paid AI runs by Claude.** The go-live AI check is one action James takes himself in a browser, after he says so.
+- **No secret values** in chat, repos, task definitions, or logs. Secrets come from SSM through each container's `secrets`.
+- **Writing:** American English, and no em dashes.
+- **Names from Phase 2:**
+  - cluster `portfolio`
+  - service `<slug>`
+  - families `<slug>-web`, `<slug>-setup`, `<slug>-cleanup`
+  - SSM prefix `/portfolio/<slug>/`
+  - log group `/portfolio/<slug>`
+  - Scheduler group `portfolio-jobs`, and tasks started by a schedule carry `group: scheduled`
+- **Slugs:** `packwright`, `opendoor`, `resumeiq`, `folio`. The hosts are `<slug>.jameslittlefield.net`.
+- **Every container:**
+  - Runs as the image's non-root user, with `readonlyRootFilesystem: true` and a `/tmp` tmpfs.
+  - Drops all capabilities, sets `dockerSecurityOptions: ["no-new-privileges"]`, and is never privileged.
+  - Logs to `awslogs` in `/portfolio/<slug>`.
+  - Has a memory reservation and hard limit from design 5.5.
+- **The budget lives in SSM, not in the task definition.** `AI_MONTHLY_BUDGET_USD` is a String parameter `/portfolio/<slug>/AI_MONTHLY_BUDGET_USD`, injected through `secrets`. The off switch is then: set it to `0` and force a new deployment, with no commit.
+- **Deploy order:** Packwright, Open Door, Resume IQ, Folio (design 5.9). The résumé goes out only after Open Door, Packwright, and the portfolio rewrite are live and checked.
+
+## Review Focus
+
+1. **A deploy that leaves the old version serving after a failed setup or migration.** Expected: the workflow stops before touching the service when the setup task exits non-zero, and prints the task's log. Tested in Task 2 Step 1 (`deploy.sh` with a failing setup).
+2. **Two Folio or PostgreSQL copies on one data folder during a deploy.** Expected: Folio's service is minimum 0%, maximum 100%. Tested in Task 8.
+3. **A visitor's real IP lost behind the load balancer, so one office shares a limit with everyone.** Expected: each app's proxy-trust setting is exactly the one in its notes, and the second-network check in the go-live list proves it. Tested in each app's go-live task.
+4. **A secret printed by the workflow.** Expected: the workflow never echoes task definitions with resolved values (it has none to echo: `secrets` holds ARNs only) and never runs with `set -x`. Tested in Task 2 Step 1 (a test asserts `deploy.sh` has no `set -x` and every task definition has no `environment` entry whose name matches `KEY|SECRET|PASSWORD|TOKEN|URI|URL`, except `APP_ORIGIN`, `CLIENT_URL`, and `CORS_ORIGINS`).
+5. **A scheduled job failing silently.** Expected: each schedule starts its task with `group: scheduled`, so Phase 2's failure rules email James. Tested in Task 1.
+
+---
+
+## The deploy contract (every app repo)
+
+**Files in the app repo:**
+- `deploy/ecs/web.json`: the `<slug>-web` task definition, with the placeholders `__IMAGE__`, `__ACCOUNT_ID__`, and `__REGION__`.
+- `deploy/ecs/setup.json` (Open Door, Resume IQ) and `deploy/ecs/cleanup.json` (Open Door, Resume IQ, Folio).
+- `deploy/ecs/service.json`: the `create-service` input, with the placeholder `__TARGET_GROUP_ARN__`.
+- `deploy/deploy.sh`: run by the workflow and testable on its own.
+- `deploy/smoke.sh`.
+
+**`deploy/deploy.sh <image>`**, under `set -euo pipefail` (never `set -x`):
+1. Renders each `deploy/ecs/*.json` with `jq` (no `envsubst`, so nothing else expands).
+2. Registers every task definition, and keeps the new `web` revision ARN.
+3. If `setup.json` exists: runs it with `aws ecs run-task --cluster portfolio --launch-type EC2`, then `aws ecs wait tasks-stopped`. If any container's `exitCode` isn't `0`, it prints the last 50 log lines and exits 1 **before the service is touched**.
+4. If `describe-services` finds `<slug>` `ACTIVE`: runs `update-service --task-definition <web arn>`. Otherwise it creates the service from `service.json`.
+5. Runs `aws ecs wait services-stable --cluster portfolio --services <slug>`.
+6. Runs `deploy/smoke.sh`.
+
+**`deploy/smoke.sh`:** every request uses `curl --connect-to <host>:443:${ALB_DNS_NAME}:443 https://<host>/...`. That works before and after the DNS record exists. Each app's three checks come from its notes. Any failure exits 1.
+
+**The workflow:** a `deploy` job added at the end of the repo's existing CI workflow.
+- **Trigger:** `if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')`. Its `needs` are every job in that workflow.
+- **Environment and permissions:** `environment: production`, `permissions: { contents: read, id-token: write }` on this job only, and `concurrency: { group: deploy-production, cancel-in-progress: false }`.
+- **Steps:** every action pinned to a commit SHA, with its version as a comment:
+  1. `actions/checkout`
+  2. `aws-actions/configure-aws-credentials` with `role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/<slug>-deploy`, region `us-east-1`
+  3. `aws-actions/amazon-ecr-login`
+  4. `docker buildx build --platform linux/amd64 --push -t <registry>/portfolio/<slug>:${{ github.sha }} .`
+  5. `deploy/deploy.sh <that image>` with `ALB_DNS_NAME: ${{ vars.ALB_DNS_NAME }}` and `TARGET_GROUP_ARN: ${{ vars.TARGET_GROUP_ARN }}`
+
+**Repo settings** (Claude, with OK):
+- Variables `AWS_ACCOUNT_ID`, `ALB_DNS_NAME`, and `TARGET_GROUP_ARN` (from `aws elbv2 describe-target-groups --names <slug>`).
+- A `production` environment limited to the `main` branch.
+
+**`deploy/ecs/service.json`:**
+- `cluster: portfolio`, `serviceName: <slug>`, `launchType: EC2`, `desiredCount: 1`.
+- `healthCheckGracePeriodSeconds: 60`.
+- `loadBalancers: [{ targetGroupArn, containerName: <slug>, containerPort }]`.
+- `deploymentConfiguration`:
+  - `deploymentCircuitBreaker: { enable: true, rollback: true }`
+  - minimum and maximum percent `100` and `200`, or `0` and `100` for Folio
+- `placementConstraints: []`.
+
+## The go-live checklist (every app; record each result in its task)
+
+1. **Smoke tests pass** on the final deploy.
+2. **Budget 0 shows the free path:** with the SSM budget at `0`, the landing page offers the free path, and a live action is refused with the friendly message.
+3. **A second network:** from James's phone on cellular (not Wi-Fi), the demo starts. The app's own log line or rate-limit header shows the phone's public IP, not `10.20.x.x`.
+4. **IP spoofing:** sending a forged leftmost `X-Forwarded-For` twice doesn't change the rate-limit key.
+5. **Closed routes:** each app's closed routes return 404 (for example `POST /api/auth/login`), and API docs are off.
+6. **Cross-visitor:** a second browser profile can't read or change the first visitor's work. Use a link copied from the first profile.
+7. **Headers:** CSP (with `challenges.cloudflare.com`), HSTS, `nosniff`, and frame protection are all present.
+8. **Image:** the ECR scan of the deployed tag shows no critical findings.
+9. **A dummy Turnstile token is refused:** a request with `XXXX.DUMMY.TOKEN.XXXX` gets the app's bot-check refusal (PLAN.md note).
+10. **Memory:** in a Session Manager shell, `docker stats --no-stream` shows the containers under their limits. Record the figures.
+11. **The real bot check:** in a browser, the Turnstile widget draws and the demo starts.
+12. **Failover drill (after `live: true`):**
+    - Run `aws ecs update-service --desired-count 0`. Within about 3 minutes, only this subdomain shows the fallback page, and every other live app is unaffected.
+    - Run `--desired-count 1`. The subdomain comes back.
+13. **One live AI action, by James himself (with his OK):** after the budget is set to its real value, he tries one action in a browser. Claude watches the log for a settled reservation.
+
+---
+
+### Task 1: Scheduled jobs, live switches, and the budget off switch (`portfolio-infra`)
+
+**Files:**
+- Create: `lib/constructs/job-schedule.ts`, `test/job-schedule.test.ts`
+- Modify: `lib/apps.ts` (add `jobs: { name: 'cleanup'; memoryNote: string }[]` per app: `opendoor`, `resumeiq`, and `folio` each have one `cleanup`; `packwright` has none), `lib/apps-stack.ts`, `docs/runbooks/incident.md`
+
+**Interfaces:**
+- Produces: `class JobSchedule extends Construct` with props `{ app: AppSpec; job: string; cluster: ecs.ICluster; executionRole: iam.IRole; taskRole: iam.IRole; group: scheduler.CfnScheduleGroup; enabled: boolean }`. It schedules `rate(1 hour)`, runs task definition `arn:aws:ecs:us-east-1:<account>:task-definition/<slug>-<job>` (the family, so the latest active revision), `LaunchType: EC2`, `Group: 'scheduled'`, and `State` `ENABLED` only when `enabled`. A role for the schedule may run only that family and pass only that app's two roles. `enabled` is `app.live`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `'runs each app's cleanup hourly on the cluster'`: an `AWS::Scheduler::Schedule` in group `portfolio-jobs`, `ScheduleExpression: 'rate(1 hour)'`, target ECS parameters with `TaskDefinitionArn` ending `task-definition/opendoor-cleanup`, `LaunchType: 'EC2'`, `Group: 'scheduled'`.
+  - `'stays off until the app is live'`: `State: 'DISABLED'` while `live: false`.
+  - `'may run only its own job'`: the schedule role allows `ecs:RunTask` on `task-definition/opendoor-cleanup*` with `ecs:cluster` equal to the cluster ARN, and `iam:PassRole` on exactly `opendoor-execution` and `opendoor-task`.
+  - `'Packwright has no scheduled job'`: no schedule names `packwright`.
+- [ ] **Step 2:** Run it. Expected: FAIL.
+- [ ] **Step 3:** Implement. **Check the family-only ARN before relying on it:** after the first app's cleanup family exists (Task 5), confirm in the schedule's next run that Scheduler accepted the ARN without a revision. If it refuses, change the construct to take the revision from an SSM String parameter `/portfolio/<slug>/<job>-revision` that `deploy.sh` writes, and add that to the deploy contract.
+- [ ] **Step 4:** Rewrite `docs/runbooks/incident.md`'s "AI spend spike": "Set `/portfolio/<slug>/AI_MONTHLY_BUDGET_USD` to `0` and run `aws ecs update-service --cluster portfolio --service <slug> --force-new-deployment`."
+- [ ] **Step 5:** Run `npm test` and the synth. Expected: PASS.
+- [ ] **Step 6: Stop (commit, and a `cdk diff` and deploy of `PortfolioApps` with OK).** All schedules deploy disabled.
+
+---
+
+### Task 2: Packwright's deploy files (in `packwright`)
+
+**Files (branch from `dev`):**
+- Create: `deploy/ecs/web.json`, `deploy/ecs/service.json`, `deploy/deploy.sh`, `deploy/smoke.sh`, `deploy/deploy.test.ts`
+- Modify: `.github/workflows/ci.yml` (the `deploy` job), `docs/DESIGN.md` (point Phase 8 at the deploy job), `CHANGELOG.md`
+
+**`web.json`:**
+- **Container:** `packwright`, port 3000, `memoryReservation` 256, `memory` 768, `stopTimeout` 30.
+- **Health check:** the Dockerfile's `HEALTHCHECK` command (the `/health/live` fetch), interval 30, timeout 5, retries 3, start period 30.
+- **Plain environment:**
+  - `AUDIT_PUBLIC=true`
+  - `TURNSTILE_HOSTNAMES=packwright.jameslittlefield.net`
+  - `TRUST_PROXY_HOPS=1` (exactly)
+  - `MCP_ALLOWED_HOSTS=packwright.jameslittlefield.net`
+  - `AUDIT_READS_PER_IP_PER_DAY=5`
+  - `AI_PACING_MULTIPLIER=3`
+  - `AI_DAILY_FLOOR_USD=0.50`
+- **No `NODE_ENV` entry at all.** The image sets `production`, and a blank value would override it (PLAN.md note).
+- **`secrets`:** `MONGODB_URI`, `ANTHROPIC_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `AUDIT_IP_HASH_KEY`, and `AI_MONTHLY_BUDGET_USD`, each `valueFrom` `arn:aws:ssm:__REGION__:__ACCOUNT_ID__:parameter/portfolio/packwright/<NAME>`.
+- Check every name against `apps/api/src/env.ts` before writing it.
+
+**`smoke.sh` checks:**
+- `GET /` returns 200 with `<div id="app">`.
+- `GET /health` returns 200.
+- `GET /api/audit/status` returns 200 with JSON holding `available`.
+
+- [ ] **Step 1: Write the failing tests** (`deploy/deploy.test.ts`, Vitest, reading the JSON and scripts as files):
+  - `'names no NODE_ENV'`: no `environment` entry named `NODE_ENV`.
+  - `'trusts exactly one proxy hop'`: `TRUST_PROXY_HOPS` is `'1'`.
+  - `'keeps every secret in SSM'` (Review Focus 4): no `environment` name matches `/KEY|SECRET|PASSWORD|TOKEN|URI|URL/`, and every `secrets[].valueFrom` starts with `arn:aws:ssm:__REGION__:__ACCOUNT_ID__:parameter/portfolio/packwright/`.
+  - `'is hardened'`: `readonlyRootFilesystem`, the `/tmp` tmpfs, `drop: ['ALL']`, `no-new-privileges`, and `user` absent or non-root.
+  - `'never traces the script'`: `deploy.sh` contains `set -euo pipefail` and not `set -x`.
+  - **Review Focus 1:** `'stops before the service when setup fails'`: run `deploy.sh` with a fake `aws` on `PATH` (a shell script recording its calls) for a repo that has a `setup.json`, where the fake returns `exitCode: 1` for the setup task. It exits 1, and no `update-service` or `create-service` call was recorded. Packwright has no setup, so put this test in a fixture folder and run it against the shared script logic.
+  - `'creates the service the first time and updates it after'`: with the fake `aws`, `describe-services` returning nothing leads to `create-service`, and `ACTIVE` leads to `update-service`.
+- [ ] **Step 2:** Run it. Expected: FAIL.
+- [ ] **Step 3:** Implement the files and the CI `deploy` job per the deploy contract.
+- [ ] **Step 4:** Run the repo's full checks and `actionlint` on the workflow. Expected: PASS.
+- [ ] **Step 5: Stop (commit, then push and PR into `dev`, each with OK).** Tell James the PR number for review.
+
+---
+
+### Task 3: Packwright goes live
+
+- [ ] **Step 1 (James): Secrets.** In Parameter Store, create these under `/portfolio/packwright/`, following `docs/secrets.md`:
+  - SecureStrings: `MONGODB_URI` (Atlas, naming database `packwright`), `ANTHROPIC_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `AUDIT_IP_HASH_KEY` (`openssl rand -hex 32`).
+  - A String: `AI_MONTHLY_BUDGET_USD` = `0`.
+- [ ] **Step 2: Repo settings** (Claude, with OK): the three variables and the `production` environment.
+- [ ] **Step 3: Release** (OK): after Task 2's PR merges, fast-forward `main` to `dev` (`git push origin dev:main`, with no merge commit). The deploy job runs. Watch it to green.
+- [ ] **Step 4: First checks at budget 0:**
+  - The startup log line says `(production)`.
+  - `db.labeldocuments.getIndexes()` on Atlas shows `expireAfterSeconds: 604800`.
+  - Go-live checks 1 to 11. For check 9 (the dummy Turnstile token), use `POST /api/audit/ghs` with `X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX` and body `{}`. A 403 `bot-check` is correct, and a 400 means test keys are live.
+- [ ] **Step 5: Live switch** (OK for each): in `portfolio-infra`, set `live: true` for `packwright` (commit), deploy `PortfolioApps` (alarm actions), then `PortfolioLongLived` (the DNS pair). `dig packwright.jameslittlefield.net` resolves to the load balancer. Run go-live check 12, the failover drill.
+- [ ] **Step 6: GuardDuty's 30-day trial** (OK): `aws guardduty create-detector --enable --finding-publishing-frequency SIX_HOURS`. Note the end date in PLAN.md's to-do list.
+- [ ] **Step 7: Budget on** (OK): set `/portfolio/packwright/AI_MONTHLY_BUDGET_USD` to `10` and force a new deployment. Then go-live check 13, by James.
+- [ ] **Step 8:**
+  - Hand-test the claude.ai connector against `https://packwright.jameslittlefield.net/mcp`. A check still returns its `declined` and `whatIsNotChecked` notes. If it sends an `Origin`, set `MCP_ALLOWED_ORIGINS` through a PR.
+  - Update the Packwright row in `PLAN.md`.
+  - Tick Task 18 Step 12 of Packwright's plan in its next PR.
+
+---
+
+### Task 4: Open Door's deploy files (in `open-door`)
+
+As Task 2, with these values, all from `open-door/docs/DEPLOY.md` ("The task definitions" has the JSON fragments to copy):
+- **Families:**
+  - `opendoor-web`: container `opendoor`, port 8000, 256/512, `stopTimeout` 30, user `10001:10001`.
+  - `opendoor-setup`: `entryPoint` `["/app/setup.sh"]`, 256.
+  - `opendoor-cleanup`: `entryPoint` `["/app/cleanup.sh"]`, 128.
+- **Plain environment:**
+  - `APP_ORIGIN=https://opendoor.jameslittlefield.net`
+  - `FORWARDED_ALLOW_IPS=10.20.0.0/16`
+  - `AI_TRANSPORT=anthropic`
+  - `AI_PACING_MULTIPLIER=3`
+  - `AI_DAILY_FLOOR_USD=1.00`
+  - `AI_DAILY_BUDGET_USD=20`
+  - `AI_SANDBOX_BUDGET_USD=0.50`
+  - The three `SANDBOX_STARTS_*` values
+- **Secrets:** as its notes' table, under `/portfolio/opendoor/` (not `open-door`), plus `AI_MONTHLY_BUDGET_USD`. The setup reads no keyring and no model key, and the cleanup reads only `CLEANUP_DATABASE_URL`.
+- **Smoke:**
+  - `GET /` returns 200.
+  - `GET /api/v1/health` returns 200.
+  - `GET /api/v1/assistant/availability` returns 200 with `available`.
+- **Also update `docs/DEPLOY.md`:** change the prefix to `/portfolio/opendoor/`, move the budget into SSM, and point to the deploy job.
+- **Its `CLAUDE.md` rules:** a release goes through a PR into `main`, and **the release PR restates the eval waiver for prompt 2026-11.5** (design 5.9, PLAN.md note).
+- **Tests:** as Task 2, plus `'runs the setup with its own entry point'` and `'gives the cleanup only its database URL'`.
+
+---
+
+### Task 5: Open Door goes live
+
+- [ ] **Step 1 (James): Secrets** under `/portfolio/opendoor/`, per its notes. The database passwords come from `openssl rand -base64 32`, and the keyring is one line `1:<openssl rand -base64 32>`. Set `AI_MONTHLY_BUDGET_USD` = `0`.
+- [ ] **Step 2: The database** (OK). Use a Session Manager shell on the server and the postgres container. Follow `open-door/docs/DEPLOY.md` "The database on the shared server" exactly:
+  - `SET log_statement = 'none'; SET log_min_error_statement = 'panic';`
+  - then `scripts/image/postgres-open-door.sql`, with `OD_OWNER_PASSWORD` set from the same SSM value through `aws ssm get-parameter --with-decryption` inside the session, never echoed
+- [ ] **Step 3:** Repo settings, as Task 3 Step 2.
+- [ ] **Step 4: Release.** **At quiet hours (US evening or later; PLAN.md note):** the release PR into `main` with the eval waiver, merged by James. The deploy job runs, including the setup task.
+- [ ] **Step 5:** Go-live checks 1 to 11. Also confirm a `budget-sandbox` refusal tells the visitor they can start a new sandbox (PLAN.md note).
+- [ ] **Step 6:** `live: true` for `opendoor` (commit, then deploy `PortfolioApps` and `PortfolioLongLived`). The cleanup schedule turns on. Confirm its first run exits 0 (CloudWatch log `/portfolio/opendoor`), and run the Task 1 Step 3 check. Then check 12.
+- [ ] **Step 7:**
+  - Budget `20`, force a new deployment, then check 13.
+  - Update the PLAN.md row.
+
+---
+
+### Task 6: Resume IQ's deploy files (in `smart-resume-builder`)
+
+As Task 2, from `smart-resume-builder/docs/DEPLOYMENT.md`:
+- **Families:**
+  - `resumeiq-web`: container `resumeiq`, port 8000, 320/640, `stopTimeout` 120, user 1000.
+  - `resumeiq-setup`: command `["python","manage.py","migrate","--noinput"]`.
+  - `resumeiq-cleanup`: command `["python","manage.py","cleanup_demo"]`, **256 MiB** (PLAN.md note).
+- **One shared environment for all three:**
+  - `ALLOWED_HOSTS=resumeiq.jameslittlefield.net`
+  - `CLIENT_URL=https://resumeiq.jameslittlefield.net`
+  - `DEMO_MODE=true`
+  - `RUN_MIGRATIONS=0`
+  - `AI_PACING_MULTIPLIER=3`
+  - `AI_DAILY_FLOOR_USD=0.50`
+  - `AI_VISITOR_BUDGET_USD=0.15`
+  - `DEMO_STARTS_PER_HOUR=15`
+  - `DEMO_STARTS_PER_DAY=50`
+  - `TURNSTILE_SITE_KEY` as a secret
+- **Leave unset:** `DEBUG`, `DJANGO_ADMIN_ENABLED`, and `SECURE_SSL_REDIRECT`.
+- **Secrets:** `SECRET_KEY`, `DATABASE_URL`, `ANTHROPIC_API_KEY`, `TURNSTILE_SECRET_KEY`, and `AI_MONTHLY_BUDGET_USD`.
+- **Smoke:**
+  - `GET /` returns 200 with `id="root"`.
+  - `GET /health/ready` returns 200.
+  - `POST /api/auth/login` returns 404.
+  - `GET /api/demo/status` returns 200 with `"demo_mode":true`.
+- **Before the release:** `main` holds no app today, so this repo's release is the merge of `dev` into `main` (design 3), with its own CLAUDE.md flow.
+
+---
+
+### Task 7: Resume IQ goes live
+
+- [ ] **Step 1 (James): Secrets** under `/portfolio/resumeiq/`. Set `AI_MONTHLY_BUDGET_USD` = `0`.
+- [ ] **Step 2: Database** (OK). Run the three statements from `docker/postgres-init/01-resumeiq-role.sql` as the superuser, with the password from SSM, under `log_statement = 'none'`.
+- [ ] **Step 3:** Repo settings.
+- [ ] **Step 4:** Release into `main` (OK). The deploy runs the migrate task.
+- [ ] **Step 5:** Go-live checks 1 to 11.
+- [ ] **Step 6:** `live: true` (the cleanup schedule turns on, and its first run exits 0), then check 12.
+- [ ] **Step 7:** Budget `10`, then check 13, then the PLAN.md row.
+
+---
+
+### Task 8: Folio's deploy files (in `brand-content-studio`)
+
+As Task 2, from `brand-content-studio/docs/DEPLOY.md` ("ECS reference"):
+- **`folio-web`:**
+  - Container `folio`, port 8000, 512/1024, `stopTimeout` 30, user 10001.
+  - Host volumes `/data/folio/storage` to `/app/storage`, and `/data/folio/chroma` to `/app/chroma`.
+  - Its container health check from the notes.
+- **`folio-cleanup`:**
+  - Command `["python","-m","app.jobs.cleanup"]`, 128 MiB.
+  - The storage volume only.
+  - Env `DATABASE_NAME=folio`, and secrets `MONGODB_URL` and `JWT_SECRET_KEY` (PLAN.md note).
+- **Plain environment:** exactly the notes' list, with `FORWARDED_ALLOW_IPS=10.20.0.0/16`.
+- **Secrets:** `MONGODB_URL`, `JWT_SECRET_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `UNSPLASH_ACCESS_KEY`, `TURNSTILE_SECRET_KEY`, and `AI_MONTHLY_BUDGET_USD`. `TURNSTILE_SITE_KEY` is also from SSM.
+- **`service.json`: minimum 0%, maximum 100%** (Review Focus 2). Test `'never runs two copies on one data folder'`.
+- **Smoke:**
+  - `GET /` returns 200.
+  - `GET /api/health` returns 200.
+  - `POST /api/auth/login` returns 404.
+
+---
+
+### Task 9: Folio goes live
+
+- [ ] **Step 1 (James): Secrets** under `/portfolio/folio/`, including the Unsplash key. Set the budget to `0`.
+- [ ] **Step 2:** Confirm in a Session Manager shell that `/data/folio/storage` and `/data/folio/chroma` are owned by `10001:10001` (Phase 2's boot script did this).
+- [ ] **Step 3:** Repo settings, then the release (fast-forward `main` to `dev`, OK).
+- [ ] **Step 4:** The first start seeds the demo from the checked-in embeddings, at no cost (PLAN.md). Confirm the seed report in the log.
+- [ ] **Step 5:** Go-live checks 1 to 11.
+- [ ] **Step 6:** `live: true` (the cleanup schedule turns on, and its first run exits 0), then check 12.
+- [ ] **Step 7:** Budget `10`, then check 13, then the PLAN.md row.
+
+---
+
+### Task 10: Wrap-up (`portfolio-infra`)
+
+- [ ] **Step 1:** Run every app's go-live list once more on the final state. Confirm all four alarms are `OK`, and that the AWS budget's forecast is near the design's $72 hosting estimate.
+- [ ] **Step 2:** Update `PLAN.md`:
+  - Phase 3 done.
+  - Phase 4 ready: the portfolio links, which come after the rewrite launches.
+  - Each app's measured memory, for tuning reservations later.
+- [ ] **Step 3: Stop (commit).**
+
+## Calls made in this plan (for James to check)
+
+1. **Every app first deploys with its budget at $0,** so no AI money can move until its checks pass. The budget is turned on as the last step.
+2. **The budget lives in SSM, not the task definition,** so the off switch needs no commit or release.
+3. **The deploy job is added to each repo's existing CI workflow**, not a separate workflow. That way it runs on `main` (which the `production` environment requires) and only after that run's checks pass.
+4. **The smoke tests reach each app through the load balancer by name** (`curl --connect-to`), so the first deploy can be checked before its DNS record exists.
+5. **No required reviewer on the `production` environment.** Your merge into `main` is already the approval. The design lists a deploy-time click as optional.

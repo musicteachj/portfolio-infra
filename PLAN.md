@@ -1,0 +1,242 @@
+# Master plan: portfolio AI apps on AWS
+
+This is the hub for getting James's four AI portfolio apps live on AWS, so recruiters and hiring managers can try them in one click with no sign-up, under a hard AI budget. Each app has its own detailed plan in its own repo. This file holds the phases, the status of each, the rules every app shares, and how to start a fresh chat on any piece.
+
+- **Design (the spec):** [`docs/design/2026-11-18-portfolio-apps-aws-deployment-design.md`](docs/design/2026-11-18-portfolio-apps-aws-deployment-design.md) (v2.1). Every plan argues from it. Change the design only with James's OK, and record why in its decisions log.
+- **Repos:** all are siblings under `/Users/jameslittlefield/Documents/github_things/`:
+  - `smart-resume-builder` (Resume IQ)
+  - `brand-content-studio` (Folio)
+  - `packwright`
+  - `open-door`
+  - `my-portfolio`
+  - `portfolio-infra` (this repo)
+
+## Status
+
+Update the row for your piece at the end of every session: what's done, what's next, the date.
+
+| Phase | Piece | Plan | Status | Updated |
+|---|---|---|---|---|
+| 0 | Security quick wins | This file, Phase 0 | AWS key trimmed (3 unused policies removed, deploy re-run green), root MFA and root email 2-step on, GitHub MFA on (2026-11-22). Unsplash production access waiting on review. Next: MFA on the other accounts and the registrar lock (before Phase 2 touches them, at the latest before go-live), GitHub repo settings done (2026-11-22) | 2026-11-22 |
+| 1 | Packwright local readiness | `packwright/docs/plans/2026-11-19-portfolio-demo-readiness.md` | Done: local checks passed (Task 18, 2026-11-22), memory 152.7 MiB of 768. Merged into `dev` through PRs #121 to #127. The real Turnstile widget was checked locally with test keys; the live widget with real keys is a Phase 3 go-live check | 2026-11-22 |
+| 1 | Open Door local readiness (its Phase 9a) | `open-door/docs/plans/2026-11-19-phase-9a-demo-readiness.md` | Done: merged into `dev` (PR #130, 2026-11-21) after an independent review. Deploy contract in `open-door/docs/DEPLOY.md` | 2026-11-21 |
+| 1 | Resume IQ local readiness | `smart-resume-builder/docs/superpowers/plans/2026-11-19-demo-mode-and-deploy-readiness.md` | Done (0.17.0): merged into `dev` (PR #49, 2026-11-21) after an independent review. Deploy notes in `smart-resume-builder/docs/DEPLOYMENT.md` | 2026-11-21 |
+| 1 | Folio local readiness | `brand-content-studio/docs/superpowers/plans/2026-11-19-demo-sessions-and-deploy-readiness.md` | Done: merged into `dev` (PR #86, 2026-11-21) after an independent review. Deploy notes in `brand-content-studio/docs/DEPLOY.md` | 2026-11-21 |
+| 2 | AWS foundation (CDK in this repo) | `docs/plans/2026-11-22-phase-2-aws-foundation.md` | In progress. Task 1 Steps 1 to 5 done: the CDK project scaffold (aws-cdk-lib 2.278.0, tests and typecheck green), not yet committed. Folio's WAF regexes merged into one (WAF allows 10 per set). Next: the first commit and the GitHub repo (James's OK), then Task 2 account setup. Nothing applied to AWS | 2026-11-22 |
+| 3 | Deploy each app, go-live checks | To be written with Phase 2 | Not started | 2026-11-19 |
+| 4 | Portfolio links, then the resume goes out | `my-portfolio` (after its rewrite launches) | Not started | 2026-11-19 |
+
+The portfolio rewrite (`my-portfolio`, branch `nuxt-rewrite`) launches on its own track, with its own Phase 6 and 7 plans. It isn't tracked here.
+
+## How to start a fresh chat on a piece
+
+Open the chat in `/Users/jameslittlefield/Documents/github_things` and paste the prompt for the piece. Each prompt points the chat at this file, the app's plan, and the repo's own rules.
+
+**Packwright**
+> Work on Packwright's portfolio demo readiness. First read `portfolio-infra/PLAN.md` (master plan and shared rules), then `packwright/docs/plans/2026-11-19-portfolio-demo-readiness.md`, then `packwright/CLAUDE.md`. Continue from the first unchecked task, using the superpowers:subagent-driven-development skill. Follow every stop in the plan. Never commit, push, merge, or open a PR without my explicit OK, and make no paid API calls. At the end of the session, tick off finished steps in the plan and update Packwright's row in the master plan's status table.
+
+**Open Door**
+> Work on Open Door's Phase 9a demo readiness. First read `portfolio-infra/PLAN.md` (master plan and shared rules), then `open-door/docs/plans/2026-11-19-phase-9a-demo-readiness.md`, then `open-door/CLAUDE.md`. Continue from the first unchecked task, using the superpowers:subagent-driven-development skill. Follow every stop in the plan. Never commit, push, merge, or open a PR without my explicit OK, and make no paid API calls. At the end of the session, tick off finished steps, update Open Door's ROADMAP status table, and update its row in the master plan's status table.
+
+**Resume IQ**
+> Work on Resume IQ's demo mode and deploy readiness. First read `portfolio-infra/PLAN.md` (master plan and shared rules), then `smart-resume-builder/docs/superpowers/plans/2026-11-19-demo-mode-and-deploy-readiness.md`, then `smart-resume-builder/CLAUDE.md`. Continue from the first unchecked task, using the superpowers:subagent-driven-development skill. Follow every stop in the plan. Never commit, push, merge, or open a PR without my explicit OK, and make no paid API calls. At the end of the session, tick off finished steps in the plan and update Resume IQ's row in the master plan's status table.
+
+**Folio**
+> Work on Folio's demo sessions and deploy readiness. First read `portfolio-infra/PLAN.md` (master plan and shared rules), then `brand-content-studio/docs/superpowers/plans/2026-11-19-demo-sessions-and-deploy-readiness.md`. Continue from the first unchecked task, using the superpowers:subagent-driven-development skill. Follow every stop in the plan. Never commit, push, merge, or open a PR without my explicit OK, and make no paid API calls. At the end of the session, tick off finished steps in the plan and update Folio's row in the master plan's status table.
+
+**Suggested order:**
+- Packwright, Open Door, Resume IQ, Folio, matching the design's priority: the two apps on the resume come first.
+- The repos are independent, so two chats can run at once if James can keep up with the reviews.
+- Phase 2 starts once Packwright and Open Door have finished Phase 1.
+
+## Rules for every chat
+
+- **James approves every commit, push, merge, branch switch that rewrites history, PR, and AWS change, one at a time.** Show the diff summary and the proposed message, then wait for his explicit OK.
+- **No paid API runs** (Anthropic, OpenAI, Voyage) without James's OK for that run. Before launch, the answer to "expensive paid runs" is no (James, 2026-11-18). Tests use fakes, recorded fixtures, and Cloudflare's Turnstile test keys.
+- **Writing:** American English everywhere, and no em dashes in any file, comment, visitor copy, commit, or PR text.
+- **Follow each repo's own `CLAUDE.md` and conventions** (review ladders, changelog rules, doc checks, test commands).
+- **Other chats may be running at the same time** in the other repos. Never stop, restart, or remove a Docker container, volume, or process that belongs to another repo. Known shared ports on James's machine:
+  - 27017: Packwright's Compose MongoDB and Folio's Compose MongoDB.
+  - 8000: the default dev API port for Open Door, Resume IQ, and Folio.
+  - 5173: the Vite default for all four.
+
+  If a port is taken, run on another port, or ask James. In the status table, edit only your own app's row.
+- **A conflict between a plan and the design** is resolved by the design. If the design looks wrong, stop and ask James, and don't improvise. Record any change in the design's decisions log.
+
+## Shared conventions (all four apps)
+
+These are copied from the design (sections 5.2, 5.3, 5.10). The per-app plans use exactly these names and values.
+
+**Turnstile (bot check)**
+- `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`.
+- The site key is served by the server at runtime, never baked into a build.
+- The server verifies each token with Cloudflare's siteverify, including hostname and action, and fails closed.
+- Tests mock siteverify. Local dev uses Cloudflare's documented test keys (check them against Cloudflare's docs before use):
+  - always-pass site key `1x00000000000000000000AA`, with secret `1x0000000000000000000000000000000AA`
+  - always-fail secret `2x0000000000000000000000000000000AA`
+- The CSP allows `https://challenges.cloudflare.com` in `script-src` and `frame-src`.
+- **Each app checks the token's hostname against its own host,** so a token from one app can't be replayed on another:
+  - Packwright: `TURNSTILE_HOSTNAMES`
+  - Resume IQ: `ALLOWED_HOSTS`
+  - Folio and Open Door: `APP_ORIGIN`
+- **Cloudflare's test secrets are answered locally,** since their real answers report hostname `example.com`. Production refuses the test keys.
+
+**AI budget settings**
+
+| Setting | Open Door | Packwright | Resume IQ | Folio |
+|---|---|---|---|---|
+| `AI_MONTHLY_BUDGET_USD` | 20 | 10 | 10 | 10 |
+| `AI_PACING_MULTIPLIER` | 3 | 3 | 3 | 3 |
+| `AI_DAILY_FLOOR_USD` | 1.00 | 0.50 | 0.50 | 0.50 |
+| Per-visitor allowance | `AI_SANDBOX_BUDGET_USD=0.50` per sandbox | `AUDIT_READS_PER_IP_PER_DAY=5` | `AI_VISITOR_BUDGET_USD=0.15` per guest (lifetime) | `AI_VISITOR_BUDGET_USD=0.15` per session |
+| Demo starts per IP | `SANDBOX_STARTS_PER_HOUR=15`, `SANDBOX_STARTS_PER_DAY=50` | n/a | `DEMO_STARTS_PER_HOUR=15`, `DEMO_STARTS_PER_DAY=50` | `DEMO_STARTS_PER_HOUR=15`, `DEMO_STARTS_PER_DAY=50` |
+
+- `AI_MONTHLY_BUDGET_USD=0` means live AI off. Every AI action is refused cleanly with the friendly free-path message. Setting it and restarting is the clean off switch for an app. Disabling its Anthropic key is the instant backstop.
+- **Per-visitor allowances** are checked at settled cost: a call is admitted while the visitor has any allowance left, so a visitor can go over by at most one call. The site budget still reserves the full worst case for every call.
+  - Open Door keeps its existing sandbox check (the worst case must fit within `AI_SANDBOX_BUDGET_USD`, ADR 0011), since its $0.50 holds a question's reservation.
+- Open Door keeps `AI_DAILY_BUDGET_USD` as an optional hard daily ceiling.
+
+**Pacing** (UTC days and months)
+- `allowance_today = min(left_this_month, max(multiplier x left_this_month / days_left_including_today, floor))`
+- `left_this_month` = budget minus (settled + open reservations dated before today in this month).
+- Admit a reservation only if today's (settled + open) plus the reservation fits within `allowance_today`.
+
+**Ledger**
+- Its own table or collection, not tied to user rows and not in a cache. Integer micro-dollars. Atomic conditional updates. No lock held across a model call.
+- **Reserve** the worst case per attempt: input (via Anthropic's free `count_tokens` endpoint, or a safe bound) plus the full `max_tokens`, at the price of every model that might serve it.
+- **SDK automatic retries are off.** Any retry is app code with its own reservation.
+- **Settle:**
+  - Use the sum of `usage.iterations` when a server-side fallback ran, otherwise `usage`. Price by the model that served.
+  - Settle inside the call wrapper, before raising on a refusal, a `max_tokens` cut-off, or an unparseable reply.
+  - Keep the full reservation on a timeout, connection error, or unknown outcome.
+  - Settle to $0 on known-unbilled failures (updated 2026-11-19). These requests are rejected before any work is done:
+    - 401, 403, 402
+    - a 400 workspace or organization usage-limit error, or a 400 saying the credit balance is too low
+    - **any 429**, the plain rate limit included
+    - a 529 or overloaded error before any output
+
+    Every other error keeps its reservation.
+  - A sweeper charges reservations older than 10 minutes at the reserved amount.
+- **Reference implementation:** `open-door/apps/api/app/ai/budget.py` and `pricing.py`.
+
+**Prices** (per million tokens, input / output)
+
+| Model | Price | Cache read |
+|---|---|---|
+| Opus 5.5 | $4 / $20 | $0.20 |
+| Sonnet 5.5 | $2 / $10 | $0.10 |
+| Haiku 5.5 | $0.10 / $0.50 | n/a |
+| Opus 5 and Opus 4.8 (fallbacks) | $5 / $25 | n/a |
+
+**Friendly refusals**
+- Every refusal points at the app's free path, never a raw error.
+- A public, cached status flag tells the UI when today's live budget is used, before the visitor starts a demo or solves Turnstile.
+
+**Health checks**
+- A shallow liveness check (no database) is used by the load balancer and the container check.
+- A deep readiness check (database, short timeouts, 503 on failure) is used for smoke tests.
+
+| App | Liveness | Readiness |
+|---|---|---|
+| Open Door | `/api/v1/health/live` | `/api/v1/health` |
+| Resume IQ | `/health` | `/health/ready` |
+| Folio | `/api/health/live` | `/api/health` |
+| Packwright | `/health/live` (PR #124) | `/health` |
+
+**Server settings**
+- **Keep-alive:** 130 s on every server. That's above the load balancer's 120 s idle timeout.
+- **Client IP:** trust only the load balancer, configured as a CIDR (the VPC range at deploy), never `*`. Each app has a test that a forged leftmost `X-Forwarded-For` doesn't change its rate-limit key.
+- **Containers:** non-root, a `.dockerignore` that excludes `**/.env*`, graceful stop within 30 s (Resume IQ: 120 s).
+
+**Retention and privacy copy**
+- Retention: "removed from the app after 24 hours; backups up to 7 days; server logs (including IP addresses) 14 days".
+- Privacy pages name every processor that app uses: Anthropic, OpenAI, Voyage, Cloudflare, Unsplash, AWS, MongoDB Atlas.
+
+## Phase 0: security quick wins (design 5.10)
+
+James's console and account actions:
+- [x] **Check the portfolio's AWS access key.** Done 2026-11-22. Its user, `github-actions-deploy`, is the account's only IAM user (no console access). It was not admin, but had five AWS managed policies. The three the deploy never used (`AmazonEC2ContainerRegistryPowerUser`, `AmazonECS_FullAccess`, `IAMReadOnlyAccess`; ECS and ECR last used about 165 days earlier, by the retired apps) were removed, leaving `AmazonS3FullAccess` and `CloudFrontFullAccess`. A re-run of the portfolio's last push deploy passed its S3 sync and CloudFront invalidation. Only the `portfolio` repo holds AWS secrets. Phase 2 replaces the key with an OIDC role scoped to the bucket and the one distribution, then deletes it.
+- [ ] **Turn on MFA everywhere.** Done 2026-11-22: AWS root (authenticator app, no root access keys; a backup passkey is optional), the root email's Microsoft account (two-step verification), GitHub. Still to do, before Phase 2 sets those accounts up and at the latest before go-live: the Google account (it guards the Anthropic Console, which has no MFA setting of its own and signs in with Google or an emailed link), OpenAI, Voyage, Cloudflare, MongoDB Atlas, Unsplash (no official 2FA found; a unique password at least), and the domain registrar, with its transfer lock (registrar not yet named).
+- [x] **Apply for Unsplash production access for Folio.** Applied 2026-11-21 (app renamed to Folio, three screenshots; credit fixes in Folio PRs #87 and #88). Waiting on Unsplash's review; until then the demo tier allows 50 requests an hour.
+
+GitHub settings, done by James in the web UI or by a chat through `gh api`, with his OK for each:
+- [x] Secret scanning and push protection: on for all four (turned on for `brand-content-studio` and `open-door` 2026-11-22).
+- [x] Dependabot (2026-11-22, James's choice): alerts on for all four; security update PRs on for Open Door and Folio only. Those PRs only go to a repo's default branch, which is `main` for Packwright and Resume IQ, so those two get alerts only and their fixes are made on `dev`.
+- [x] Branch protection on `open-door`'s `main` (2026-11-22), like the other three: required checks API, Web, E2E, Docs, Workflows, Leaked secrets (gitleaks), Vulnerable Python dependencies (pip-audit), Vulnerable web dependencies (npm audit); no force pushes or deletion.
+
+The repo-level CI hardening is a task inside each app's plan: a gitleaks job, read-only default permissions, SHA-pinned actions, and weekly audits. No `dependabot.yml` for Folio and Packwright (James, 2026-11-19): security fixes only, through the setting above.
+
+## Phase 1: app readiness, local only
+
+Each app plan covers every change in the design that can be built and verified on James's machine with Docker: code, tests, Dockerfiles, CI hardening, copy, and docs. It ends with a local verification task that runs the production image and walks the go-live checks that can be done locally, plus an update to this status table. AWS-dependent items are listed at the end of each plan, under "Deferred to Phase 2/3".
+
+## Phase 2: AWS foundation (plan to be written)
+
+Write `docs/plans/<date>-phase-2-aws-foundation.md` in this repo when Packwright and Open Door finish Phase 1. Scope, from design 5.5, 5.7, and 5.10:
+- **Tooling and account:** install the AWS CLI and CDK. The account baseline: root MFA, an admin user, CloudTrail, Access Analyzer, EBS default encryption, Cost Anomaly Detection, and a GuardDuty trial.
+- **Portfolio key:** replace the portfolio's stored key with OIDC.
+- **The CDK project in this repo**, in two parts:
+  - **Long-lived:** DNS records, health checks, the certificate, the fallback site, the retained data volume.
+  - **App:**
+    - the standalone t3a.medium with a pinned AMI, IMDS locked down, and swap
+    - the ECS cluster and the PostgreSQL service and roles
+    - the ALB pinned to 2 subnets, and WAF with three rules
+    - per-app IAM and OIDC roles, ECR, SSM parameter names
+    - alarms, budgets, and the scheduled jobs
+- **Outside AWS:**
+  - Anthropic: four app workspaces plus a dev workspace, limits, and alerts. James sets the organization limit.
+  - A Turnstile site for the four hostnames.
+  - Atlas users and network access.
+  - An OpenAI project limit.
+- **The incident runbook.**
+
+## Phase 3: deploy and go-live (plan to be written with Phase 2)
+
+For each app, in order (Packwright, Open Door, Resume IQ, Folio):
+1. The release merge into `main` (James's OK).
+2. The deploy workflow.
+3. Setup or migration tasks. Folio seeds itself at startup from a checked-in embeddings file, so its production seed costs $0 (James, 2026-11-19).
+4. Create the DNS failover pair.
+5. The go-live checks from design 5.9 and 5.10, including the failover drill.
+
+**Notes from the Phase 1 PR reviews (2026-11-21).** Phase 2 and 3 plans must carry these:
+- **Every app:**
+  - Confirm each Anthropic workspace's default inference region is global. US-only costs 1.1x, and the ledgers price the standard rate.
+  - On each live host, confirm a dummy Turnstile token is refused.
+  - Copy each app's read-only root, dropped capabilities, and `no-new-privileges` from its compose file into its ECS task definition.
+- **Packwright:**
+  - `TRUST_PROXY_HOPS=1` exactly.
+  - Never declare `NODE_ENV` blank in the task definition. A blank value overrides the image's `production`, and every production safety rule keys on it. Check that the startup log line says `(production)`.
+  - The free Turnstile check: POST to `/api/audit/ghs` with `X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX` and body `{}`. A 403 `bot-check` means the token was refused, which is correct. A 400 means it passed, so the live host has test keys. No read is made either way.
+- **Shared server (Phase 2):** with bridge networking, other containers on the host can reach an app's port directly and forge `X-Forwarded-For`. Trusting the load balancer by CIDR (the shared convention) closes that. Packwright's hop count does not.
+- **Open Door:**
+  - Deploy at quiet hours. A turn cut off by a stopped API is never settled, so its full reservation (about $0.27) stays on the visitor's $0.50 sandbox, and they have to start a new sandbox.
+  - Check that the `budget-sandbox` refusal tells the visitor they can start a new sandbox.
+  - The release PR into `main` restates the eval waiver for prompt 2026-11.5.
+- **Resume IQ:** the hourly cleanup task gets 256 MiB (design 5.5 allows 128 to 256).
+- **Folio:**
+  - The host folders `/data/folio/storage` and `/data/folio/chroma` are owned by uid 10001, set in the instance user data. Otherwise the app refuses to start.
+  - The cleanup task needs `JWT_SECRET_KEY`.
+
+## Phase 4: portfolio links
+
+After the rewrite has launched, enable each "Live demo" link in `my-portfolio/app/data/projects.ts` and fix the stale copy (design 5.8). The resume goes out once the rewrite, Open Door, and Packwright are live and have passed their checks.
+
+## James's to-do list (outside the code)
+
+- [x] Check the portfolio AWS key (Phase 0). Done 2026-11-22.
+- [ ] MFA everywhere, plus the registrar lock (Phase 0). AWS root, its email and GitHub done 2026-11-22; the rest before go-live.
+- [x] Apply for Unsplash production access (Phase 0). Applied 2026-11-21; waiting on review.
+- [ ] Set the Anthropic organization spend limit (Phase 2).
+- [ ] Decide on GuardDuty after its 30-day trial (after Phase 2).
+- [ ] Re-record videos after deployment (after Phase 3). This includes Open Door's walkthrough, which still describes the old stale-card behavior.
+
+## Decisions log
+
+Decisions live in the design's sections 7, 8, and 10. Add new ones there, with the date, and add a one-line pointer here.
+
+- 2026-11-19: work order changed to app changes first, AWS second (James). The master plan lives in this repo (James). All four app plans are written up front (James).
+- 2026-11-19: shared rule updates from the plan writers: any 429 is unbilled; visitor allowances admit while room is left; each app checks the Turnstile hostname; test secrets are answered locally; budget 0 plus a restart is the clean off switch.
+- 2026-11-19: Folio seeds at startup from a free embeddings file. Dependabot: security fixes only for Folio and Packwright. Plans are executed subagent-driven (James).
+- 2026-11-19: Packwright allows Turnstile test keys in production only when every hostname is local, and keys its visitor hash with `AUDIT_IP_HASH_KEY` (design section 8).
+- 2026-11-20: Resume IQ allows Turnstile test keys in production only when every `ALLOWED_HOSTS` entry is local, the same rule as Packwright (design section 8).

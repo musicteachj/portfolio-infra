@@ -1,0 +1,72 @@
+export type AppSlug = 'opendoor' | 'packwright' | 'resumeiq' | 'folio'
+
+export interface AppSpec {
+  slug: AppSlug
+  repo: string // GitHub repo, owner/name
+  host: string // full hostname
+  containerPort: number
+  livenessPath: string // target group health check
+  deregistrationDelaySeconds: number
+  listenerPriority: number
+  stateful: boolean // Phase 3: stop-then-start deploys
+  expensivePaths: string[] // WAF regexes on the URI path, POST only
+  live: boolean // Phase 3 flips this when the app goes live
+}
+
+const DOMAIN = 'jameslittlefield.net'
+
+// WAF caps one regex pattern set at 10 patterns, so Folio's three workspace
+// routes share one pattern instead of getting one each.
+export const APPS: readonly AppSpec[] = [
+  {
+    slug: 'opendoor',
+    repo: 'musicteachj/open-door',
+    host: `opendoor.${DOMAIN}`,
+    containerPort: 8000,
+    livenessPath: '/api/v1/health/live',
+    deregistrationDelaySeconds: 90,
+    listenerPriority: 10,
+    stateful: false,
+    expensivePaths: ['^/api/v1/sandboxes$', '^/api/v1/assistant/conversations/[^/]+/turns$'],
+    live: false,
+  },
+  {
+    slug: 'packwright',
+    repo: 'musicteachj/packwright',
+    host: `packwright.${DOMAIN}`,
+    containerPort: 3000,
+    livenessPath: '/health/live',
+    deregistrationDelaySeconds: 90,
+    listenerPriority: 20,
+    stateful: false,
+    expensivePaths: ['^/api/audit/', '^/api/labels/(upc-a|ghs|us-food)/export$', '^/mcp$'],
+    live: false,
+  },
+  {
+    slug: 'resumeiq',
+    repo: 'musicteachj/smart-resume-builder',
+    host: `resumeiq.${DOMAIN}`,
+    containerPort: 8000,
+    livenessPath: '/health',
+    deregistrationDelaySeconds: 120,
+    listenerPriority: 30,
+    stateful: false,
+    expensivePaths: ['^/api/ai/', '^/api/demo/start$'],
+    live: false,
+  },
+  {
+    slug: 'folio',
+    repo: 'musicteachj/brand-content-studio',
+    host: `folio.${DOMAIN}`,
+    containerPort: 8000,
+    livenessPath: '/api/health/live',
+    deregistrationDelaySeconds: 90,
+    listenerPriority: 40,
+    stateful: true,
+    expensivePaths: [
+      '^/api/workspaces/[^/]+/(generate/|templates/[^/]+/(ai-fill|fill-from-document)$|brand/extract$)',
+      '^/api/auth/demo-login$',
+    ],
+    live: false,
+  },
+]
