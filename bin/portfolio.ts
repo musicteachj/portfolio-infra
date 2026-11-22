@@ -1,4 +1,5 @@
 import * as cdk from 'aws-cdk-lib'
+import { BaselineStack } from '../lib/baseline-stack'
 import { CONFIG } from '../lib/config'
 
 const app = new cdk.App()
@@ -9,5 +10,6 @@ export const env: cdk.Environment = {
   region: CONFIG.region,
 }
 
-// No stacks yet.
+new BaselineStack(app, 'PortfolioBaseline', { env, alertEmail: process.env.ALERT_EMAIL })
+
 app.synth()
