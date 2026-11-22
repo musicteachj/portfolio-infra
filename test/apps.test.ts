@@ -27,4 +27,12 @@ describe('apps', () => {
   it('keeps Anthropic out of no rule by accident', () => {
     expect(CONFIG.anthropicRanges).toEqual(['160.79.104.0/21', '153.61.208.0/20'])
   })
+
+  it('has every account fact filled in', () => {
+    expect(CONFIG.hostedZoneId).toMatch(/^Z[A-Z0-9]+$/)
+    expect(CONFIG.amiId).toMatch(/^ami-[0-9a-f]{17}$/)
+    expect(CONFIG.portfolioDistributionId).toMatch(/^E[A-Z0-9]+$/)
+    expect(CONFIG.anomalyMonitorArn.startsWith('arn:aws:ce::')).toBe(true)
+    expect(CONFIG.anomalyMonitorArn).toContain(':anomalymonitor/')
+  })
 })
