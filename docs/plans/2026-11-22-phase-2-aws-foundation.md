@@ -371,7 +371,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 - [x] **Step 3:** Implement. The target group has no targets until Phase 3's service registers them.
 - [x] **Step 4:** Write `docs/secrets.md`: one table per app with every SecureString name the app reads, copied from its deploy notes, under `/portfolio/<slug>/`. Note that Open Door's notes proposed `/portfolio/open-door/`. The slug is `opendoor`, and Phase 3 updates Open Door's `DEPLOY.md` to match. Plain values stay in each app's task definition, not here. The PostgreSQL address for the apps is `172.17.0.1:5432`. `FORWARDED_ALLOW_IPS` is the VPC CIDR, `10.20.0.0/16`.
 - [x] **Step 5:** Run the tests and the synth. Expected: PASS.
-- [ ] **Step 6: Stop (commit):** `feat: a deploy slot for each app`.
+- [x] **Step 6: Stop (commit):** `feat: a deploy slot for each app`.
 
 ---
 
@@ -386,7 +386,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 
 `fallback/function.js` (CloudFront Functions runtime 2.0): a request whose path starts with `/assets/` passes through. Any other request gets its URI set to `/<slug>.html`, where the slug is the Host header's first label if it's one of the four. An unknown host gets `/index.html`, a plain page linking the portfolio. Each page is plain HTML with inline CSS. It says the app is "back shortly" and links the portfolio and the other three apps. The video and case-study links are added in Phase 3.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - **Function:** `'serves each app its own page for every path'`: load `fallback/function.js` in a `vm` context and call `handler` with an event for host `opendoor.jameslittlefield.net` and URI `/api/v1/anything`. The result's URI is `/opendoor.html`. `/assets/x.mp4` stays `/assets/x.mp4`. Host `evil.example` gives `/index.html`.
   - **Site:**
     - `'serves the four hosts from a private bucket'`: a distribution with `Aliases` equal to the four hosts, the wildcard certificate, an origin access control, and a bucket with Block Public Access on and no website hosting.
@@ -397,9 +397,9 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
     - `'pairs a primary on the load balancer with a secondary on CloudFront'`: two `AWS::Route53::RecordSet` of type `A` for `packwright.jameslittlefield.net`. One has `Failover: 'PRIMARY'`, an alias to the load balancer, and `EvaluateTargetHealth: false`. The other has `Failover: 'SECONDARY'` and an alias to the distribution.
     - `'fails over on that app's own alarm only'`: one `AWS::Route53::HealthCheck` with `Type: 'CLOUDWATCH_METRIC'`, `AlarmIdentifier.Name: 'packwright-no-healthy-host'`, region `us-east-1`, and `InsufficientDataHealthStatus: 'Unhealthy'`, referenced by the primary record.
     - `'creates no pair while no app is live'`: the `LongLivedStack` template has 0 `AWS::Route53::RecordSet`.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement. Deploy `fallback/site` with `BucketDeployment`. The bucket and distribution are `RETAIN`.
-- [ ] **Step 4:** Run the tests and the synth. Expected: PASS.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement. Deploy `fallback/site` with `BucketDeployment`. The bucket and distribution are `RETAIN`.
+- [x] **Step 4:** Run the tests and the synth. Expected: PASS.
 - [ ] **Step 5: Stop (commit):** `feat: the fallback site and failover pairs`.
 
 ---

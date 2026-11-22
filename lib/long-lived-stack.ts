@@ -6,18 +6,27 @@ import * as iam from 'aws-cdk-lib/aws-iam'
 import * as route53 from 'aws-cdk-lib/aws-route53'
 import * as ssm from 'aws-cdk-lib/aws-ssm'
 import type { Construct } from 'constructs'
+import { APPS, type AppSpec } from './apps'
 import { CONFIG } from './config'
+import { FailoverRecord } from './constructs/failover-record'
+import { FallbackSite } from './constructs/fallback-site'
 import { PARAM } from './shared-params'
 
 // Things that must outlive the Apps stack: the wildcard certificate and the
-// data volume with its snapshots. The fallback site and the per-app failover
-// records are added here later.
+// data volume with its snapshots, plus the fallback site and the per-app failover
+// records. This stack deploys before Apps, so it reads the load balancer's SSM
+// parameters only when some app is live (and by then Apps exists).
+export interface LongLivedStackProps extends cdk.StackProps {
+  apps?: readonly AppSpec[]
+}
+
 export class LongLivedStack extends cdk.Stack {
   public readonly certificate: acm.Certificate
   public readonly dataVolume: ec2.Volume
 
-  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+  constructor(scope: Construct, id: string, props?: LongLivedStackProps) {
     super(scope, id, props)
+    const apps = props?.apps ?? APPS
 
     const zone = route53.HostedZone.fromHostedZoneAttributes(this, 'Zone', {
       hostedZoneId: CONFIG.hostedZoneId,
@@ -74,5 +83,22 @@ export class LongLivedStack extends cdk.Stack {
       parameterName: PARAM.dataVolumeId,
       stringValue: this.dataVolume.volumeId,
     })
+
+    const fallback = new FallbackSite(this, 'FallbackSite', { certificate: this.certificate })
+
+    const liveApps = apps.filter((a) => a.live)
+    if (liveApps.length > 0) {
+      const albDnsName = ssm.StringParameter.valueForStringParameter(this, PARAM.albDnsName)
+      const albZoneId = ssm.StringParameter.valueForStringParameter(this, PARAM.albZoneId)
+      for (const app of liveApps) {
+        new FailoverRecord(this, `Failover-${app.slug}`, {
+          zone,
+          app,
+          albDnsName,
+          albZoneId,
+          fallback: fallback.distribution,
+        })
+      }
+    }
   }
 }

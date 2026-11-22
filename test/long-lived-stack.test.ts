@@ -2,14 +2,15 @@ import * as cdk from 'aws-cdk-lib'
 import { Match, Template } from 'aws-cdk-lib/assertions'
 import { describe, expect, it } from 'vitest'
 import { CONFIG } from '../lib/config'
+import { APPS } from '../lib/apps'
 import { LongLivedStack } from '../lib/long-lived-stack'
 import { PARAM } from '../lib/shared-params'
 
 const env = { account: '111111111111', region: 'us-east-1' }
 
-function build(): Template {
+function build(apps?: typeof APPS): Template {
   const app = new cdk.App()
-  const stack = new LongLivedStack(app, 'TestLongLived', { env })
+  const stack = new LongLivedStack(app, 'TestLongLived', { env, apps })
   return Template.fromStack(stack)
 }
 
@@ -92,5 +93,30 @@ describe('LongLivedStack', () => {
   it('creates no CloudFormation exports', () => {
     const outputs = (build().toJSON().Outputs ?? {}) as Record<string, { Export?: unknown }>
     expect(Object.values(outputs).filter((o) => o.Export)).toEqual([])
+  })
+
+  it('creates no failover pair and reads nothing from Apps while no app is live', () => {
+    const t = build()
+    t.resourceCountIs('AWS::Route53::RecordSet', 0)
+    t.resourceCountIs('AWS::Route53::HealthCheck', 0)
+    const json = JSON.stringify(t.toJSON())
+    expect(json).not.toContain(PARAM.albDnsName)
+    expect(json).not.toContain(PARAM.albZoneId)
+  })
+
+  it('creates a pair for each live app and reads the load balancer from SSM', () => {
+    const t = build(APPS.map((a) => ({ ...a, live: a.slug === 'packwright' })))
+    t.resourceCountIs('AWS::Route53::RecordSet', 2)
+    t.resourceCountIs('AWS::Route53::HealthCheck', 1)
+    const params = t.toJSON().Parameters as Record<string, { Default?: string }>
+    const defaults = Object.values(params).map((p) => p.Default)
+    expect(defaults).toContain(PARAM.albDnsName)
+    expect(defaults).toContain(PARAM.albZoneId)
+  })
+
+  it('hosts the fallback site', () => {
+    const t = build()
+    t.resourceCountIs('AWS::CloudFront::Distribution', 1)
+    t.hasResourceProperties('AWS::SSM::Parameter', { Name: PARAM.fallbackDomain, Type: 'String' })
   })
 })
