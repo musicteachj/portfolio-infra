@@ -5,9 +5,12 @@ import * as sns from 'aws-cdk-lib/aws-sns'
 import * as ssm from 'aws-cdk-lib/aws-ssm'
 import { DependencyGroup } from 'constructs'
 import type { Construct } from 'constructs'
+import { APPS } from './apps'
 import { CONFIG } from './config'
+import { Edge } from './constructs/edge'
 import { Postgres } from './constructs/postgres'
 import { Server } from './constructs/server'
+import { Firewall } from './constructs/waf'
 import { PARAM } from './shared-params'
 
 const CLUSTER_NAME = 'portfolio'
@@ -18,6 +21,7 @@ export class AppsStack extends cdk.Stack {
   public readonly cluster: ecs.Cluster
   public readonly server: Server
   public readonly alerts: sns.ITopic
+  public readonly edge: Edge
 
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props)
@@ -60,6 +64,17 @@ export class AppsStack extends cdk.Stack {
     this.server.instance.node.addDependency(this.cluster)
 
     new Postgres(this, 'Postgres', { cluster: this.cluster, server: this.server })
+
+    this.edge = new Edge(this, 'Edge', {
+      vpc: this.vpc,
+      serverSecurityGroup: this.server.securityGroup,
+      certificateArn: ssm.StringParameter.valueForStringParameter(this, PARAM.certificateArn),
+    })
+    new Firewall(this, 'Firewall', {
+      alb: this.edge.alb,
+      apps: APPS,
+      anthropicRanges: [...CONFIG.anthropicRanges],
+    })
 
     new ssm.StringParameter(this, 'VpcCidrParam', {
       parameterName: PARAM.vpcCidr,

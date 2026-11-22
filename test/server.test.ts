@@ -73,7 +73,10 @@ describe('Server', () => {
 
   it('allows no SSH and no CIDR ingress', () => {
     const t = build()
-    const sgs = t.findResources('AWS::EC2::SecurityGroup')
+    // The load balancer (Edge) owns a second, public-facing group; this test is about the server's.
+    const sgs = t.findResources('AWS::EC2::SecurityGroup', {
+      Properties: { GroupDescription: 'Portfolio server: no SSH, no public ingress' },
+    })
     expect(Object.keys(sgs).length).toBe(1)
     const [sg] = Object.values(sgs)
     const inline = (sg.Properties.SecurityGroupIngress ?? []) as Array<Record<string, unknown>>

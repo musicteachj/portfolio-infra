@@ -311,7 +311,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 - [x] **Step 3:** Implement.
 - [x] **Step 4: Check the container locally before trusting it.** Run the pinned image with the same flags (`--read-only`, `--tmpfs` for both paths, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 999:999`, a temporary data directory owned by 999, and a throwaway password). Confirm `pg_isready` passes and `CREATE EXTENSION vector` works as the superuser. Use a free port: 5432 may be taken by another project, so don't stop anything you didn't start. Remove the container and the folder afterwards. If the read-only root or the dropped capabilities stop it from starting, report the error instead of loosening the flags silently.
 - [x] **Step 5:** Run the tests. Expected: PASS.
-- [ ] **Step 6: Stop (commit):** `feat: PostgreSQL 17 with pgvector on the bridge`.
+- [x] **Step 6: Stop (commit):** `feat: PostgreSQL 17 with pgvector on the bridge`.
 
 ---
 
@@ -325,7 +325,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 - Consumes: `vpc`, `server.securityGroup` (Task 6), `PARAM.certificateArn`, `APPS`, `CONFIG.anthropicRanges`.
 - Produces: `class Edge extends Construct` with `alb: elbv2.ApplicationLoadBalancer` and `https: elbv2.ApplicationListener`. `class Firewall extends Construct` takes `{ alb, apps: readonly AppSpec[], anthropicRanges: string[] }`. Writes `PARAM.albDnsName` and `PARAM.albZoneId`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - **Edge:**
     - `'uses exactly two subnets'`: the load balancer's `Subnets` has length 2.
     - `'redirects HTTP and answers unknown hosts with 404'`: a port 80 listener with a `redirect` to `HTTPS` port 443 (`HTTP_301`), and a port 443 listener whose default action is `fixed-response` with `StatusCode: '404'`.
@@ -339,9 +339,9 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
     - `'gives Anthropic its own higher limit'`: the third rule has `Limit: 3000` and a scope-down that is the Anthropic IP set itself.
     - `'protects the load balancer'`: one `AWS::WAFv2::WebACLAssociation` to the load balancer.
     - **Review Focus 4:** `'never counts the audit status check as expensive'`: for each regex in the set, `new RegExp(r).test('/api/audit/status')` combined with the method condition means GET is excluded. Assert the method match is `POST`, and that `^/api/audit/` matches `/api/audit/ghs`.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement. WAF metrics on, sampled requests on, and no WAF logging (cost).
-- [ ] **Step 4:** Run the tests and the synth. Expected: PASS.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement. WAF metrics on, sampled requests on, and no WAF logging (cost).
+- [x] **Step 4:** Run the tests and the synth. Expected: PASS.
 - [ ] **Step 5: Stop (commit):** `feat: the load balancer and the firewall`.
 
 ---
