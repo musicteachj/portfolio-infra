@@ -1,6 +1,7 @@
 import * as cdk from 'aws-cdk-lib'
 import { BaselineStack } from '../lib/baseline-stack'
 import { CONFIG } from '../lib/config'
+import { LongLivedStack } from '../lib/long-lived-stack'
 
 const app = new cdk.App()
 
@@ -11,5 +12,6 @@ export const env: cdk.Environment = {
 }
 
 new BaselineStack(app, 'PortfolioBaseline', { env, alertEmail: process.env.ALERT_EMAIL })
+new LongLivedStack(app, 'PortfolioLongLived', { env })
 
 app.synth()
