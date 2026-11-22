@@ -156,8 +156,8 @@ A stack reads another's value with `ssm.StringParameter.valueForStringParameter(
 - [x] **Step 3:** Run `npm test`. Expected: FAIL (no modules).
 - [x] **Step 4:** Write `lib/apps.ts`, `lib/config.ts` (with the three `<filled in Task 2>` placeholders as empty strings and a comment saying so), and `lib/shared-params.ts`.
 - [x] **Step 5:** Run `npm test && npm run typecheck`. Expected: PASS.
-- [ ] **Step 6: Stop (first commit).** `portfolio-infra` has never been committed. Show `git status` and the proposed message, `chore: start the portfolio infrastructure repo`, which includes `PLAN.md`, `docs/`, and this project. Wait for James's OK, then `git init -b main`, add, and commit.
-- [ ] **Step 7: Stop (GitHub).** Propose `gh repo create musicteachj/portfolio-infra --private --source . --push`. Wait for James's OK before running it, and turn on secret scanning and push protection afterwards with his OK.
+- [x] **Step 6: Stop (first commit).** `portfolio-infra` has never been committed. Show `git status` and the proposed message, `chore: start the portfolio infrastructure repo`, which includes `PLAN.md`, `docs/`, and this project. Wait for James's OK, then `git init -b main`, add, and commit.
+- [x] **Step 7: Stop (GitHub).** Propose `gh repo create musicteachj/portfolio-infra --private --source . --push`. Wait for James's OK before running it, and turn on secret scanning and push protection afterwards with his OK. Done 2026-11-22: repo created private and pushed. Secret scanning and push protection are not offered for a private repo on a personal account (the API returns no `security_and_analysis`), so that part is skipped.
 
 ---
 
@@ -165,8 +165,8 @@ A stack reads another's value with `ssm.StringParameter.valueForStringParameter(
 
 Claude runs every command it can, each AWS change after James's OK. James does the console steps marked **(James)** and the browser sign-ins.
 
-- [ ] **Step 1 (James): An admin identity that isn't root.** In the console, enable **IAM Identity Center**. It creates an organization with this account as its management account, at no cost. Create a user for James with MFA required, and give it the `AdministratorAccess` permission set on this account. From here on, James signs in through the access portal, not as root.
-- [ ] **Step 2: Tools.** Claude installs AWS CLI v2 (`brew install awscli` if Homebrew is present, otherwise the macOS `.pkg` from AWS), with James's OK. James runs `aws configure sso` (it opens a browser sign-in) with profile name `portfolio`, region `us-east-1`. Check with `aws sts get-caller-identity --profile portfolio`, which should name the Identity Center role, not root.
+- [x] **Step 1 (James): An admin identity that isn't root.** In the console, enable **IAM Identity Center**. It creates an organization with this account as its management account, at no cost. Create a user for James with MFA required, and give it the `AdministratorAccess` permission set on this account. From here on, James signs in through the access portal, not as root.
+- [x] **Step 2: Tools.** Claude installs AWS CLI v2 (`brew install awscli` if Homebrew is present, otherwise the macOS `.pkg` from AWS), with James's OK. James runs `aws configure sso` (it opens a browser sign-in) with profile name `portfolio`, region `us-east-1`. Check with `aws sts get-caller-identity --profile portfolio`, which should name the Identity Center role, not root.
 - [ ] **Step 3: Facts for `lib/config.ts`.** These are read-only:
   - `aws ssm get-parameter --name /aws/service/ecs/optimized-ami/amazon-linux-2023/recommended/image_id --query Parameter.Value --output text` gives `amiId`.
   - `aws route53 list-hosted-zones-by-name --dns-name jameslittlefield.net --query 'HostedZones[0].Id'` gives `hostedZoneId` (without the `/hostedzone/` prefix).
@@ -189,7 +189,7 @@ Claude runs every command it can, each AWS change after James's OK. James does t
 **Interfaces:**
 - Produces: `class BaselineStack extends Stack` with props `{ alertEmail: string | undefined }`. Synth throws `'ALERT_EMAIL is required'` when it's missing. Writes `PARAM.alertsTopicArn`. Exposes `githubOidcProvider: iam.OpenIdConnectProvider` (only for its own portfolio role; the Apps stack imports the provider by ARN, `arn:aws:iam::<account>:oidc-provider/token.actions.githubusercontent.com`).
 
-- [ ] **Step 1: Write the failing tests** (`alertEmail: 'test@example.com'`, account `111111111111`):
+- [x] **Step 1: Write the failing tests** (`alertEmail: 'test@example.com'`, account `111111111111`):
   - `'emails alerts from one topic'`: one `AWS::SNS::Topic` named `portfolio-alerts`, one email subscription, and an `AWS::SSM::Parameter` named `/portfolio/infra/alerts-topic-arn`.
   - `'refuses to synth without an alert address'`: `alertEmail: undefined` throws `/ALERT_EMAIL is required/`.
   - `'records every management event to a private bucket kept 90 days'`: one `AWS::CloudTrail::Trail` with `IsMultiRegionTrail: true`, `IncludeGlobalServiceEvents: true`, `EnableLogFileValidation: true`; its bucket has all four Block Public Access settings true, encryption on, and a lifecycle rule expiring objects after 90 days.
@@ -197,9 +197,9 @@ Claude runs every command it can, each AWS change after James's OK. James does t
   - `'watches for cost anomalies and the monthly forecast'`: an `AWS::CE::AnomalyMonitor` (`MonitorType: 'DIMENSIONAL'`, `MonitorDimension: 'SERVICE'`); an `AWS::CE::AnomalySubscription` with `Frequency: 'DAILY'`, an email subscriber, and a threshold expression on `ANOMALY_TOTAL_IMPACT_ABSOLUTE` at 5; an `AWS::Budgets::Budget` with `BudgetLimit.Amount: 95`, `TimeUnit: 'MONTHLY'`, `BudgetType: 'COST'`, and notifications for `FORECASTED` and `ACTUAL` above 100%.
   - `'trusts GitHub for the portfolio site, and only its production environment on main'`: one `AWS::IAM::OIDCProvider` for `https://token.actions.githubusercontent.com` with client ID `sts.amazonaws.com`. A role named `portfolio-site-deploy` whose trust has `token.actions.githubusercontent.com:aud` = `sts.amazonaws.com` and `token.actions.githubusercontent.com:sub` = `repo:musicteachj/portfolio:environment:production` (`StringEquals`, no wildcard).
   - `'lets the portfolio role touch only its bucket and its distribution'`: the role's policy allows `s3:ListBucket` on `arn:aws:s3:::jameslittlefield.net`; `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on `arn:aws:s3:::jameslittlefield.net/*`; `cloudfront:CreateInvalidation` and `cloudfront:GetInvalidation` on `arn:aws:cloudfront::111111111111:distribution/<CONFIG.portfolioDistributionId>`; and nothing on `*`.
-- [ ] **Step 2:** Run `npx vitest run test/baseline-stack.test.ts`. Expected: FAIL.
-- [ ] **Step 3:** Implement `BaselineStack`. Before writing the S3 actions, read `my-portfolio/scripts/deploy-s3.mjs` and match them to what it calls. If it needs another S3 action, add it to both the test and the policy, on the bucket only.
-- [ ] **Step 4:** Run the tests and `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
+- [x] **Step 2:** Run `npx vitest run test/baseline-stack.test.ts`. Expected: FAIL.
+- [x] **Step 3:** Implement `BaselineStack`. Before writing the S3 actions, read `my-portfolio/scripts/deploy-s3.mjs` and match them to what it calls. If it needs another S3 action, add it to both the test and the policy, on the bucket only.
+- [x] **Step 4:** Run the tests and `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
 - [ ] **Step 5: Stop (commit):** `feat: the account baseline stack`.
 
 ---
@@ -213,15 +213,15 @@ Claude runs every command it can, each AWS change after James's OK. James does t
 **Interfaces:**
 - Produces: `class LongLivedStack extends Stack`. Writes `PARAM.certificateArn` and `PARAM.dataVolumeId`. The fallback site (Task 10) and failover records (Task 10) are added to this stack later.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'issues the wildcard certificate by DNS'`: `AWS::CertificateManager::Certificate` with `DomainName: '*.jameslittlefield.net'`, `ValidationMethod: 'DNS'`, and the hosted zone from `CONFIG.hostedZoneId`.
   - `'keeps the data volume through anything'`: one `AWS::EC2::Volume` with `Size: 20`, `VolumeType: 'gp3'`, `Encrypted: true`, `AvailabilityZone: CONFIG.primaryAz`, `DeletionPolicy` and `UpdateReplacePolicy` both `Retain`, and the tag `portfolio:data` = `true`.
   - `'snapshots the data volume daily and keeps 7'`: `AWS::DLM::LifecyclePolicy`, `State: 'ENABLED'`, targeting the tag `portfolio:data=true`, one schedule with `Interval: 24`, `IntervalUnit: 'HOURS'`, `RetainRule.Count: 7`.
   - `'publishes the certificate and the volume for the other stacks'`: SSM parameters named `PARAM.certificateArn` and `PARAM.dataVolumeId`.
   - `'creates no CloudFormation exports'`: `Object.keys(template.toJSON().Outputs ?? {})` has no entry with an `Export`.
-- [ ] **Step 2:** Run it. Expected: FAIL.
-- [ ] **Step 3:** Implement. Use `HostedZone.fromHostedZoneAttributes` with `CONFIG.hostedZoneId` (no context lookups). Give the DLM role the AWS managed policy `service-role/AWSDataLifecycleManagerServiceRole`. Set `RemovalPolicy.RETAIN` on the certificate too.
-- [ ] **Step 4:** Run the tests and the synth. Expected: PASS.
+- [x] **Step 2:** Run it. Expected: FAIL.
+- [x] **Step 3:** Implement. Use `HostedZone.fromHostedZoneAttributes` with `CONFIG.hostedZoneId` (no context lookups). Give the DLM role the AWS managed policy `service-role/AWSDataLifecycleManagerServiceRole`. Set `RemovalPolicy.RETAIN` on the certificate too.
+- [x] **Step 4:** Run the tests and the synth. Expected: PASS.
 - [ ] **Step 5: Stop (commit):** `feat: the long-lived stack with the retained data volume`.
 
 ---
@@ -244,7 +244,7 @@ What the script does, in order:
 7. Installs a systemd unit `block-imds-from-containers.service` (`After=docker.service`, `WantedBy=multi-user.target`). It runs `iptables -C DOCKER-USER -i docker+ -d 169.254.169.254/32 -j DROP || iptables -I DOCKER-USER 1 -i docker+ -d 169.254.169.254/32 -j DROP`. It's enabled and started. The ECS credential address `169.254.170.2` is left alone.
 8. Installs `amazon-cloudwatch-agent` with `dnf` and writes its config: `mem_used_percent`, plus `disk_used_percent` for the paths `/` and `/data`, every 60 s, with `append_dimensions` `InstanceId` and `drop_device: true`. Then starts it.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'joins the cluster with task roles on'`: contains `ECS_CLUSTER=portfolio` and `ECS_ENABLE_TASK_IAM_ROLE=true`.
   - `'never formats a volume that already has a filesystem'`: the `mkfs.xfs` line also contains `blkid` and `||`, and no line runs `mkfs` unguarded.
   - `'mounts /data by label with nofail'`: contains `LABEL=portfolio-data /data xfs defaults,nofail`.
@@ -253,9 +253,9 @@ What the script does, in order:
   - `'keeps containers away from the instance metadata, not from task credentials'`: contains `-d 169.254.169.254/32 -j DROP`, and no line mentions `169.254.170.2`.
   - `'reports memory and both disks'`: the agent config parses as JSON and names `mem_used_percent`, `disk_used_percent`, `/`, and `/data`.
   - `'is idempotent when run twice'`: run the generated script with `bash -n` (syntax check) through `child_process.execFileSync`.
-- [ ] **Step 2:** Run it. Expected: FAIL.
-- [ ] **Step 3:** Implement `bootScript`.
-- [ ] **Step 4:** Run it. Expected: PASS.
+- [x] **Step 2:** Run it. Expected: FAIL.
+- [x] **Step 3:** Implement `bootScript`.
+- [x] **Step 4:** Run it. Expected: PASS.
 - [ ] **Step 5: Stop (commit):** `feat: the server boot script`.
 
 ---
