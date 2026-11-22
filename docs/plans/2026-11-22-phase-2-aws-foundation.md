@@ -167,16 +167,16 @@ Claude runs every command it can, each AWS change after James's OK. James does t
 
 - [x] **Step 1 (James): An admin identity that isn't root.** In the console, enable **IAM Identity Center**. It creates an organization with this account as its management account, at no cost. Create a user for James with MFA required, and give it the `AdministratorAccess` permission set on this account. From here on, James signs in through the access portal, not as root.
 - [x] **Step 2: Tools.** Claude installs AWS CLI v2 (`brew install awscli` if Homebrew is present, otherwise the macOS `.pkg` from AWS), with James's OK. James runs `aws configure sso` (it opens a browser sign-in) with profile name `portfolio`, region `us-east-1`. Check with `aws sts get-caller-identity --profile portfolio`, which should name the Identity Center role, not root.
-- [ ] **Step 3: Facts for `lib/config.ts`.** These are read-only:
+- [x] **Step 3: Facts for `lib/config.ts`.** These are read-only:
   - `aws ssm get-parameter --name /aws/service/ecs/optimized-ami/amazon-linux-2023/recommended/image_id --query Parameter.Value --output text` gives `amiId`.
   - `aws route53 list-hosted-zones-by-name --dns-name jameslittlefield.net --query 'HostedZones[0].Id'` gives `hostedZoneId` (without the `/hostedzone/` prefix).
   - `aws ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=t3a.medium --query 'InstanceTypeOfferings[].Location'` must include `us-east-1a` and `us-east-1b`. If it doesn't, pick two listed zones.
   - The portfolio's CloudFront distribution ID, from the console or `aws cloudfront list-distributions --query "DistributionList.Items[?contains(Aliases.Items, 'jameslittlefield.net')].Id"`. It goes in `portfolioDistributionId`.
 
   Fill them in, run `npm test`, and **stop for a commit** (`chore: pin the AMI, zone, and distribution`).
-- [ ] **Step 4: EBS encryption by default** (an AWS change, so it needs OK): `aws ec2 enable-ebs-encryption-by-default --profile portfolio`. The CDK volumes are also encrypted explicitly, so this covers anything created outside CDK.
-- [ ] **Step 5: CDK bootstrap** (an AWS change, so it needs OK): `npx cdk bootstrap aws://<account>/us-east-1 --profile portfolio`.
-- [ ] **Step 6 (James): The PostgreSQL superuser password:** James creates the SecureString `/portfolio/postgres/superuser-password` from `openssl rand -base64 32` in the console's Parameter Store page. The value never appears in chat.
+- [x] **Step 4: EBS encryption by default** (an AWS change, so it needs OK): `aws ec2 enable-ebs-encryption-by-default --profile portfolio`. The CDK volumes are also encrypted explicitly, so this covers anything created outside CDK.
+- [x] **Step 5: CDK bootstrap** (an AWS change, so it needs OK): `npx cdk bootstrap aws://<account>/us-east-1 --profile portfolio`.
+- [x] **Step 6 (James): The PostgreSQL superuser password:** James creates the SecureString `/portfolio/postgres/superuser-password` from `openssl rand -base64 32` in the console's Parameter Store page. The value never appears in chat.
 
 ---
 
@@ -270,7 +270,7 @@ What the script does, in order:
 - Consumes: `bootScript` (Task 5), `PARAM.dataVolumeId`, `PARAM.alertsTopicArn`.
 - Produces: `class AppsStack extends Stack` with public `vpc`, `cluster: ecs.Cluster`, `server: Server`, `alerts: sns.ITopic`. `class Server extends Construct` with `instance: ec2.Instance`, `securityGroup: ec2.SecurityGroup`, and `elasticIp: ec2.CfnEIP`. Writes `PARAM.vpcCidr` and `PARAM.clusterName`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'builds a two-subnet public VPC with no NAT'`: `AWS::EC2::VPC` `CidrBlock: '10.20.0.0/16'`, exactly 2 `AWS::EC2::Subnet` (one in each of `CONFIG.primaryAz` and `CONFIG.secondaryAz`, both public), and 0 `AWS::EC2::NatGateway`.
   - `'pins the server so a deploy never replaces it'`: one `AWS::EC2::Instance` whose `ImageId` is the literal `CONFIG.amiId` (not a parameter or SSM reference), `InstanceType: 't3a.medium'`, `CreditSpecification.CPUCredits: 'standard'`, in the `CONFIG.primaryAz` subnet, with an encrypted 30 GB gp3 root.
   - `'requires IMDSv2 with a hop limit of 1'`: the instance's launch template has `HttpTokens: 'required'` and `HttpPutResponseHopLimit: 1`.
@@ -279,9 +279,9 @@ What the script does, in order:
   - `'lets the server run ECS and Session Manager, and nothing more'`: the instance role has exactly the managed policies `service-role/AmazonEC2ContainerServiceforEC2Role`, `AmazonSSMManagedInstanceCore`, and `CloudWatchAgentServerPolicy`.
   - `'names the cluster portfolio, with Container Insights off'`: `AWS::ECS::Cluster` `ClusterName: 'portfolio'`, and its settings have `containerInsights: 'disabled'`.
   - `'alarms on the server'` (all to the alerts topic): `StatusCheckFailed_System` with an `arn:aws:automate:us-east-1:ec2:recover` action; `StatusCheckFailed_Instance` with `arn:aws:automate:us-east-1:ec2:reboot`; `CPUCreditBalance` below 100; `CWAgent` `mem_used_percent` above 85; `CWAgent` `disk_used_percent` above 80 for `path` `/data`.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement. The launch template carries the metadata options and is attached to the instance by `LaunchTemplate` ID and version (an escape hatch on `CfnInstance`). Set `userDataCausesReplacement: false`. The user data is `bootScript({ clusterName: 'portfolio', dataVolumeId, region })`. Use device name `/dev/sdf` for the attachment.
-- [ ] **Step 4:** Run the tests and the synth. Expected: PASS.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement. The launch template carries the metadata options and is attached to the instance by `LaunchTemplate` ID and version (an escape hatch on `CfnInstance`). Set `userDataCausesReplacement: false`. The user data is `bootScript({ clusterName: 'portfolio', dataVolumeId, region })`. Use device name `/dev/sdf` for the attachment.
+- [x] **Step 4:** Run the tests and the synth. Expected: PASS.
 - [ ] **Step 5: Stop (commit):** `feat: the server and the cluster`.
 
 ---

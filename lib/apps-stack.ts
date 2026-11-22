@@ -1,0 +1,70 @@
+import * as cdk from 'aws-cdk-lib'
+import * as ec2 from 'aws-cdk-lib/aws-ec2'
+import * as ecs from 'aws-cdk-lib/aws-ecs'
+import * as sns from 'aws-cdk-lib/aws-sns'
+import * as ssm from 'aws-cdk-lib/aws-ssm'
+import { DependencyGroup } from 'constructs'
+import type { Construct } from 'constructs'
+import { CONFIG } from './config'
+import { Server } from './constructs/server'
+import { PARAM } from './shared-params'
+
+const CLUSTER_NAME = 'portfolio'
+
+// Everything that can be torn down and rebuilt: the network, the server, and the cluster.
+export class AppsStack extends cdk.Stack {
+  public readonly vpc: ec2.Vpc
+  public readonly cluster: ecs.Cluster
+  public readonly server: Server
+  public readonly alerts: sns.ITopic
+
+  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+    super(scope, id, props)
+
+    this.vpc = new ec2.Vpc(this, 'Vpc', {
+      ipAddresses: ec2.IpAddresses.cidr(CONFIG.vpcCidr),
+      availabilityZones: [CONFIG.primaryAz, CONFIG.secondaryAz],
+      natGateways: 0,
+      subnetConfiguration: [{ name: 'public', subnetType: ec2.SubnetType.PUBLIC, cidrMask: 24 }],
+    })
+
+    this.alerts = sns.Topic.fromTopicArn(
+      this,
+      'Alerts',
+      ssm.StringParameter.valueForStringParameter(this, PARAM.alertsTopicArn),
+    )
+
+    this.cluster = new ecs.Cluster(this, 'Cluster', {
+      clusterName: CLUSTER_NAME,
+      vpc: this.vpc,
+      containerInsightsV2: ecs.ContainerInsights.DISABLED,
+    })
+
+    // The gateway attachment and the public default routes: vpc.internetConnectivityEstablished
+    // alone resolves to the gateway, not its attachment.
+    const readyGroup = new DependencyGroup()
+    for (const node of this.vpc.node.findAll()) {
+      if (node instanceof ec2.CfnVPCGatewayAttachment || node instanceof ec2.CfnRoute) readyGroup.add(node)
+    }
+
+    this.server = new Server(this, 'Server', {
+      vpc: this.vpc,
+      dataVolumeId: ssm.StringParameter.valueForStringParameter(this, PARAM.dataVolumeId),
+      alerts: this.alerts,
+      internetReady: readyGroup,
+      clusterName: CLUSTER_NAME,
+    })
+    // The cluster name in user data is a literal, so CloudFormation cannot infer the order.
+    // The agent must find the cluster at first boot.
+    this.server.instance.node.addDependency(this.cluster)
+
+    new ssm.StringParameter(this, 'VpcCidrParam', {
+      parameterName: PARAM.vpcCidr,
+      stringValue: CONFIG.vpcCidr,
+    })
+    new ssm.StringParameter(this, 'ClusterNameParam', {
+      parameterName: PARAM.clusterName,
+      stringValue: CLUSTER_NAME,
+    })
+  }
+}
