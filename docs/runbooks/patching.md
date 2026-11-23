@@ -39,6 +39,9 @@ VOL=$(aws ssm get-parameter --name /portfolio/infra/data-volume-id --query Param
    and James approves its `production` deployment. The deploy job (Phase 3) builds
    `portfolio/<slug>`, runs the setup task if there is one, updates the service, and smoke-tests it.
    (Re-running an old run does not work: GitHub allows re-runs only within 30 days.)
+   After each release, run the revision check (Phase 3 plan, Task 1, Interfaces) and a `PortfolioApps`
+   deploy, so a schedule never points at an image that has aged out of ECR (each repository keeps 5
+   images). If the schedules are paused, check their state after that deploy ("Pause and resume").
 
 Expect one `portfolio-postgres-stopped` email (one per PostgreSQL restart), a
 `<slug>-no-healthy-host` email for each live app, and a `portfolio-scheduled-job-failed` only if a

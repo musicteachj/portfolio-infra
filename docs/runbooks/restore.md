@@ -101,6 +101,9 @@ observed; check `aws route53 get-health-check-status --health-check-id <id>` and
    and runs the setup task, if the app has one. There is nothing to resume: the rebuild made the
    schedules again, enabled for live apps (check
    `aws scheduler list-schedules --group-name portfolio-jobs --query 'Schedules[].[Name,State]'`).
+   Expect "job failed to start" emails (`portfolio-scheduled-job-failed-to-start`) until each app's
+   workflow has pushed an image again: the pinned revisions point at images in a newly emptied
+   repository.
 8. Run the checks in `patching.md`, "After every reboot". Expect a `portfolio-server-cpu-credits-low`
    email for about 4 hours (a new instance has standard credits), then OK, and one
    `portfolio-postgres-stopped` per PostgreSQL restart.
@@ -141,8 +144,8 @@ and after a compromise it is the evidence. Only one `pfolio-data` volume is ever
      `aws ec2 create-tags --resources "$VOL" --tags Key=Name,Value=portfolio-data-old-<date>`.
    - Hand-detaching leaves CloudFormation an attachment to delete in step 5. Expect that cleanup to
      fail without failing the update (not yet observed; check the stack events).
-4. Point the stack at the new volume (keep `OLD=$VOL` for step 7):
-   `OLD=$VOL; aws ssm put-parameter --name /portfolio/infra/data-volume-id --type String --value "$NEW" --overwrite; VOL=$NEW`.
+4. Point the stack at the new volume (keep `OLD_VOL=$VOL` for step 7):
+   `OLD_VOL=$VOL; aws ssm put-parameter --name /portfolio/infra/data-volume-id --type String --value "$NEW" --overwrite; VOL=$NEW`.
 5. Run the revision check (Phase 3 plan, Task 1), then deploy `PortfolioApps` (with `--no-rollback` if this is a fresh create).
    - **Fresh create:** the first boot finds the filesystem, does not format it, and mounts it.
    - **Running server:** the template does not change (only the resolved parameter does), so
@@ -159,6 +162,9 @@ and after a compromise it is the evidence. Only one `pfolio-data` volume is ever
      and `aws cloudformation wait stack-update-complete --stack-name PortfolioApps`. The server
      restarts before the new attachment exists, so `data-mounted` may come up `false`: reboot once
      (`aws ec2 reboot-instances --instance-ids "$ID"`).
+   - **If the schedules were paused (step 3), check them after this deploy:**
+     `aws scheduler list-schedules --group-name portfolio-jobs --query 'Schedules[].[Name,State]'`.
+     Re-run `set_state DISABLED` (`patching.md`, "Pause and resume") if any came back `ENABLED`.
 6. Verify: the checks in `patching.md`, "After every reboot", and `sudo cat /data/postgres/PG_VERSION`
    (17). Scale `postgres` (and `folio`) back to 1, resume the scheduled jobs, and check each app's
    data in a browser.
@@ -166,7 +172,7 @@ and after a compromise it is the evidence. Only one `pfolio-data` volume is ever
    step 6 passed, and never while it is evidence. If it is LongLived's own `DataVolume`
    (`aws cloudformation describe-stack-resources --stack-name PortfolioLongLived --query "StackResources[?ResourceType=='AWS::EC2::Volume'].PhysicalResourceId"`),
    deleting it leaves that stack drifted; keeping it costs about $1.60 a month (20 GiB gp3).
-   Then `aws ec2 delete-volume --volume-id "$OLD"`.
+   Then `aws ec2 delete-volume --volume-id "$OLD_VOL"`.
 8. The parameter belongs to LongLived. A LongLived deploy that replaced its own volume or that
    parameter would write the stack's volume ID back, so check the parameter after LongLived deploys.
 
@@ -248,6 +254,10 @@ Changing SSM alone changes nothing: the password only seeds a brand-new data fol
    ```
    At the prompt: `\password postgres`, paste twice, `\q`. Clear the clipboard. If this step
    fails, do not restart PostgreSQL: retry it (the container still holds the old password).
+   If PostgreSQL did restart between step 1 and this step, the container's `POSTGRES_PASSWORD` now
+   holds the new value while the database still has the old password. Fall back to the container's local Unix socket, which lets the
+   superuser log in without a password: `sudo docker exec -it "$PG" psql -U postgres` (no `-h`),
+   then `\password postgres` as above.
 3. Restart PostgreSQL, so `POSTGRES_PASSWORD` matches again (every database app errors for about a
    minute, and one `portfolio-postgres-stopped` email):
    `aws ecs update-service --cluster portfolio --service postgres --force-new-deployment` and
@@ -259,12 +269,12 @@ Changing SSM alone changes nothing: the password only seeds a brand-new data fol
 Add a new line on top and keep the old one:
 
 ```sh
-OLD=$(aws ssm get-parameter --with-decryption --name /portfolio/opendoor/ENCRYPTION_KEYRING --query Parameter.Value --output text)
-printf '%s\n' "$OLD" | cut -d: -f1          # the IDs only; the new one must be unused
+OLD_KEYRING=$(aws ssm get-parameter --with-decryption --name /portfolio/opendoor/ENCRYPTION_KEYRING --query Parameter.Value --output text)
+printf '%s\n' "$OLD_KEYRING" | cut -d: -f1          # the IDs only; the new one must be unused
 N=<next ID>
 aws ssm put-parameter --name /portfolio/opendoor/ENCRYPTION_KEYRING --type SecureString --overwrite \
-  --value "$(printf '%s:%s\n%s' "$N" "$(openssl rand -base64 32)" "$OLD")"
-unset OLD N
+  --value "$(printf '%s:%s\n%s' "$N" "$(openssl rand -base64 32)" "$OLD_KEYRING")"
+unset OLD_KEYRING N
 aws ecs update-service --cluster portfolio --service opendoor --force-new-deployment
 ```
 
