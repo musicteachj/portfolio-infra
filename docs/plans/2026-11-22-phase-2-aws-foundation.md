@@ -430,12 +430,16 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 
 Every step here changes AWS. For each stack: run `npx cdk diff <Stack> --profile portfolio`, show James the summary (resources added, changed, removed, and anything marked replace), and **stop for his OK**. Then Claude runs `npx cdk deploy <Stack> --profile portfolio --require-approval never`, with `ALERT_EMAIL` set in that command's environment from James's message (never written to a file or the repo). If the SSO session has expired, ask James to run `aws sso login --profile portfolio`.
 
-- [ ] **Step 1: `PortfolioBaseline`.** Afterwards, James confirms the SNS subscription email.
-- [ ] **Step 2: `PortfolioLongLived`.** Afterwards, the certificate shows `ISSUED`, and `aws ec2 describe-volumes` shows the data volume `available` in `CONFIG.primaryAz`.
-- [ ] **Step 3: `PortfolioApps`.** **Before the deploy, check the diff shows no `Replace` on anything stateful.** Afterwards:
+- [x] **Step 1: `PortfolioBaseline`.** Afterwards, James confirms the SNS subscription email.
+- [x] **Step 2: `PortfolioLongLived`.** Afterwards, the certificate shows `ISSUED`, and `aws ec2 describe-volumes` shows the data volume `available` in `CONFIG.primaryAz`.
+- [x] **Step 3: `PortfolioApps`.** **Before the deploy, check the diff shows no `Replace` on anything stateful.** Afterwards:
   - `aws ecs list-container-instances --cluster portfolio` shows 1 instance.
   - The `postgres` service is steady with 1 running task.
-- [ ] **Step 4: The foundation's own checks.** Record each result in this plan.
+
+  **Result (2026-11-22):** the diff was 89 additions and no replacements. The first deploy (`--no-rollback`) failed on the `postgres` service: ECS's deployment circuit breaker tripped about 90 s after "no container instances", while the server was still running its 3-minute boot script, and the server registered a minute later. The retry deploy completed in 176 s: 1 container instance, `postgres` 1 of 1 running and healthy. A lasting fix (no circuit breaker on the `postgres` service) follows as its own change.
+- [x] **Step 4: The foundation's own checks.** Record each result in this plan.
+
+  **Results (2026-11-22), all passing:** HTTP gives 301; an unknown host over HTTPS gives 404 (TLS 1.1 is refused); the Elastic IP answers on none of 22, 80, 443, 5432, 32768. On the server (through Systems Manager Run Command): `/data` is xfs with label `pfolio-data`; swap is 2G; `postgres` is 999:999 mode 700 and `folio` is 10001; the metadata address is blocked from a bridge container and from the host-network PostgreSQL container (uid 999 on the host is `systemd-oom`, which never needs it); `select 1` returns 1 with the password kept inside the container; `ECS_DISABLE_PRIVILEGED=true` and `data-mounted=true` are set. `CWAgent` memory and disk metrics (`/` and `/data`) arrive. Every server alarm is `OK` except `cpu-credits-low` (expected at first boot, standard credits); the four no-healthy-host alarms sit in ALARM with no actions, as designed. The fallback was checked after Step 2: each app host gets its own page for any path, with the security headers.
   - **From outside:**
     - `curl -sI http://<alb dns>/` gives a 301 to HTTPS.
     - `curl -s -o /dev/null -w '%{http_code}' --resolve nothing.jameslittlefield.net:443:<alb ip> https://nothing.jameslittlefield.net/` gives 404.
@@ -448,10 +452,12 @@ Every step here changes AWS. For each stack: run `npx cdk diff <Stack> --profile
     - `docker exec` into the postgres container and run `psql -h 172.17.0.1 -U postgres -c 'select 1'` with the password from SSM, typed into the session, never echoed.
   - **CloudWatch:** the `CWAgent` metrics `mem_used_percent` and `disk_used_percent` (`/data`) are arriving. Every server alarm is `OK`.
   - **Fallback:** `curl -s --resolve opendoor.jameslittlefield.net:443:<a CloudFront IP> https://opendoor.jameslittlefield.net/x` returns the Open Door "back shortly" page.
-- [ ] **Step 5: Reboot drill.** With James's OK, run `aws ec2 reboot-instances`. Afterwards:
+- [x] **Step 5: Reboot drill.** With James's OK, run `aws ec2 reboot-instances`. Afterwards:
   - `/data` is mounted with its data intact (a marker file written before the reboot is still there).
   - The postgres service is running again.
   - The IMDS block still holds.
+
+  **Result (2026-11-22), passing:** the server was back in about a minute. The marker written before the reboot was intact, `/data` remounted by label, swap came back, the per-boot `portfolio-data-mounted-attribute` unit ran successfully, `ecs.config` holds exactly one `data-mounted=true` line and the ECS API shows `true`, PostgreSQL restarted as a new healthy task and answers `select 1`, and the metadata address is still blocked from both kinds of container. The marker was removed afterwards.
 
 ---
 

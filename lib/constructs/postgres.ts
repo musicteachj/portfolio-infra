@@ -104,9 +104,15 @@ export class Postgres extends Construct {
       deploymentConfiguration: {
         minimumHealthyPercent: 0,
         maximumPercent: 100,
-        // A task that keeps failing (a broken first start) rolls back instead of CloudFormation waiting for hours.
-        // Placement failures (for example a missing data-mounted attribute) do not trip the breaker; only task failures do.
-        deploymentCircuitBreaker: { enable: true, rollback: true },
+        // The deployment circuit breaker is explicitly off (not omitted, so an update also clears a previously
+        // enabled one). On a fresh stack this service is created before the server's ECS agent registers (about
+        // 3 minutes of boot), and the breaker counts "no container instances" as failed launches, so it failed the
+        // first deployment on 2026-11-22. CloudFormation now waits for the server to join and the task to be
+        // healthy. Trade-offs: a crash loop no longer fails fast, though each stop emails the alert address
+        // through the portfolio-postgres-stopped rule; and a placement that can never succeed (for example
+        // data-mounted stuck at false) stops no task, so it sends no email and the stack waits until
+        // CloudFormation's stabilization limit. Check the service events if a deploy hangs.
+        deploymentCircuitBreaker: { enable: false, rollback: false },
       },
       // Never start where /data is not really mounted: it would initialize a database on the root disk.
       // The attribute is re-evaluated on every boot, before ECS starts (portfolio-data-mounted-attribute.service):
