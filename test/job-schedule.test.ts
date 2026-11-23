@@ -97,11 +97,18 @@ describe('JobSchedule', () => {
     expect(ssmStatements).toHaveLength(1)
     expect(ssmStatements[0].Effect).toBe('Allow')
     expect(ssmStatements[0].Action).toBe('ssm:PutParameter')
-    expect(ssmStatements[0].Resource).toBe(`arn:aws:ssm:us-east-1:${ACCOUNT}:parameter/portfolio/opendoor/*-revision`)
-    for (const slug of ['packwright', 'resumeiq', 'folio']) {
+    expect(ssmStatements[0].Resource).toBe(`arn:aws:ssm:us-east-1:${ACCOUNT}:parameter/portfolio/opendoor/cleanup-revision`)
+    for (const slug of ['resumeiq', 'folio']) {
       const own = statements(`${slug}-deploy`).filter((s) => ([] as string[]).concat(s.Action).includes('ssm:PutParameter'))
-      expect(own.map((s) => s.Resource)).toEqual([`arn:aws:ssm:us-east-1:${ACCOUNT}:parameter/portfolio/${slug}/*-revision`])
+      expect(own.map((s) => s.Resource)).toEqual([
+        `arn:aws:ssm:us-east-1:${ACCOUNT}:parameter/portfolio/${slug}/cleanup-revision`,
+      ])
     }
+    // Packwright has no job, so nothing to write.
+    const packwright = statements('packwright-deploy').filter((s) =>
+      ([] as string[]).concat(s.Action).some((a) => a.startsWith('ssm:')),
+    )
+    expect(packwright).toHaveLength(0)
   })
 
   it('may run only its own job', () => {
@@ -131,7 +138,11 @@ describe('JobSchedule', () => {
     // Only the scheduler, acting for this account, can assume it.
     const trust = scheduleRole.AssumeRolePolicyDocument.Statement[0]
     expect(trust.Principal).toEqual({ Service: 'scheduler.amazonaws.com' })
-    expect(trust.Condition).toEqual({ StringEquals: { 'aws:SourceAccount': ACCOUNT } })
+    expect(trust.Condition).toEqual({
+      StringEquals: { 'aws:SourceAccount': ACCOUNT },
+      ArnEquals: { 'aws:SourceArn': `arn:aws:scheduler:us-east-1:${ACCOUNT}:schedule/portfolio-jobs/opendoor-cleanup` },
+    })
+    expect(pass.Condition).toEqual({ StringEquals: { 'iam:PassedToService': 'ecs-tasks.amazonaws.com' } })
   })
 
   it("Packwright has no scheduled job", () => {

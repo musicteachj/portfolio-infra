@@ -40,7 +40,13 @@ export class JobSchedule extends Construct {
     this.role = new iam.Role(this, 'Role', {
       roleName: `${family}-schedule`,
       assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com', {
-        conditions: { StringEquals: { 'aws:SourceAccount': stack.account } },
+        conditions: {
+          StringEquals: { 'aws:SourceAccount': stack.account },
+          // Only this one schedule, not any schedule in the account.
+          ArnEquals: {
+            'aws:SourceArn': `arn:aws:scheduler:${stack.region}:${stack.account}:schedule/${SCHEDULE_GROUP_NAME}/${family}`,
+          },
+        },
       }),
       inlinePolicies: {
         run: new iam.PolicyDocument({
@@ -55,6 +61,7 @@ export class JobSchedule extends Construct {
             new iam.PolicyStatement({
               actions: ['iam:PassRole'],
               resources: [props.executionRole.roleArn, props.taskRole.roleArn],
+              conditions: { StringEquals: { 'iam:PassedToService': 'ecs-tasks.amazonaws.com' } },
             }),
           ],
         }),

@@ -92,10 +92,13 @@ revision, but the new version keeps serving: the circuit breaker only rolls back
 health checks.
 
 1. Read the failing check in the Actions log.
-2. Find the previous web revision (the one before the current deployment):
+2. Find the last good web revision. Do not take the second-newest: a revision registered by a
+   deploy whose setup failed never served. The last good one has an image tag starting with the
+   SHA of the last `main` commit whose Actions run was green (tags are `<sha>-<run_id>`). List the
+   candidates, then check each:
    ```sh
-   aws ecs describe-services --cluster portfolio --services <slug> --query 'services[0].deployments'
-   aws ecs list-task-definitions --family-prefix <slug>-web --sort DESC --max-items 3
+   aws ecs list-task-definitions --family-prefix <slug>-web --sort DESC --max-items 5
+   aws ecs describe-task-definition --task-definition <slug>-web:<n> --query 'taskDefinition.containerDefinitions[].image'
    ```
 3. Roll back, always with the full revision ARN, and wait:
    ```sh

@@ -140,7 +140,7 @@
 - [ ] **Step 3:** Implement. After the first app's cleanup goes live (Task 5 Step 6), confirm in the schedule's first run that the task's `taskDefinitionArn` carries the pinned revision. (2026-11-23: implemented and reviewed; the first-run check waits for Task 5 Step 6.)
 - [ ] **Step 4:** Confirm `docs/runbooks/incident.md`'s "AI spend spike" still says: "Set `/portfolio/<slug>/AI_MONTHLY_BUDGET_USD` to `0` and run `aws ecs update-service --cluster portfolio --service <slug> --force-new-deployment`" (written in Phase 2's runbooks), and that `docs/runbooks/patching.md`'s "Pause and resume the scheduled jobs" works against the real schedules. (2026-11-23: the incident runbook is confirmed; the pause script was read against the code but cannot run until a schedule exists.)
 - [x] **Step 5:** Run `npm test` and the synth. Expected: PASS. (2026-11-23: 14 files, 141 tests.)
-- [ ] **Step 6: Stop (commit, and a `cdk diff` and deploy of `PortfolioApps` with OK).** No app is live yet, so no schedule deploys.
+- [x] **Step 6: Stop (commit, and a `cdk diff` and deploy of `PortfolioApps` with OK).** No app is live yet, so no schedule deploys. (2026-11-23: committed in PR #8; the diff showed only the four deploy roles gaining `ssm:PutParameter` on their own `*-revision` parameters; `PortfolioApps` deployed from the branch and checked, with 0 schedules.)
 
 ---
 

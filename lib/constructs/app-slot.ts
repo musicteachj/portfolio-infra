@@ -165,10 +165,17 @@ export class AppSlot extends Construct {
             }),
             // The deploy script records each job's task definition revision here. The schedules
             // read it at the next infra deploy, so a new revision runs only after James approves.
-            new iam.PolicyStatement({
-              actions: ['ssm:PutParameter'],
-              resources: [`arn:aws:ssm:${stack.region}:${stack.account}:parameter/portfolio/${slug}/*-revision`],
-            }),
+            // Exact parameters, so an app with no jobs gets no statement at all.
+            ...(app.jobs.length > 0
+              ? [
+                  new iam.PolicyStatement({
+                    actions: ['ssm:PutParameter'],
+                    resources: app.jobs.map(
+                      (job) => `arn:aws:ssm:${stack.region}:${stack.account}:parameter/portfolio/${slug}/${job.name}-revision`,
+                    ),
+                  }),
+                ]
+              : []),
             new iam.PolicyStatement({
               actions: ['logs:GetLogEvents'],
               resources: [
