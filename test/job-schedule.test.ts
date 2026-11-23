@@ -140,7 +140,7 @@ describe('JobSchedule', () => {
     expect(trust.Principal).toEqual({ Service: 'scheduler.amazonaws.com' })
     expect(trust.Condition).toEqual({
       StringEquals: { 'aws:SourceAccount': ACCOUNT },
-      ArnEquals: { 'aws:SourceArn': `arn:aws:scheduler:us-east-1:${ACCOUNT}:schedule/portfolio-jobs/opendoor-cleanup` },
+      ArnEquals: { 'aws:SourceArn': `arn:aws:scheduler:us-east-1:${ACCOUNT}:schedule-group/portfolio-jobs` },
     })
     expect(pass.Condition).toEqual({ StringEquals: { 'iam:PassedToService': 'ecs-tasks.amazonaws.com' } })
   })

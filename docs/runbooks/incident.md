@@ -100,14 +100,20 @@ health checks.
    aws ecs list-task-definitions --family-prefix <slug>-web --sort DESC --max-items 5
    aws ecs describe-task-definition --task-definition <slug>-web:<n> --query 'taskDefinition.containerDefinitions[].image'
    ```
-3. Roll back, always with the full revision ARN, and wait:
+3. If the release's setup task ran a migration, check the old version works with the new schema
+   (for example, a new `NOT NULL` column without a database default breaks the old code's inserts).
+   If it does not, fix forward instead of rolling back.
+4. Roll back, always with the full revision ARN, and wait:
    ```sh
    aws ecs update-service --cluster portfolio --service <slug> \
      --task-definition arn:aws:ecs:us-east-1:<account>:task-definition/<slug>-web:<previous>
    aws ecs wait services-stable --cluster portfolio --services <slug>
    ```
-4. Re-run the smoke test by hand, or check the app's readiness path.
-5. No `PortfolioApps` deploy is needed: the job revisions were never written. Fix forward with a
+5. Re-run the smoke test by hand, from the app repo, or check the app's readiness path:
+   ```sh
+   ALB_DNS_NAME=$(aws ssm get-parameter --name /portfolio/infra/alb-dns-name --query Parameter.Value --output text) deploy/smoke.sh
+   ```
+6. No `PortfolioApps` deploy is needed: the job revisions were never written. Fix forward with a
    new commit on `main`.
 
 ## AWS bill spike
@@ -135,7 +141,7 @@ health checks.
 | `portfolio-data-snapshot-failed` | A daily DLM snapshot failed | `aws dlm get-lifecycle-policies` |
 | `portfolio-jobs-target-errors` | Scheduler could not launch a job in `portfolio-jobs` | `aws scheduler list-schedules --group-name portfolio-jobs` |
 | `portfolio-scheduled-job-failed` | A scheduled job exited non-zero | `aws logs tail /portfolio/<slug> --since 2h` |
-| `portfolio-scheduled-job-failed-to-start` | A scheduled job could not start | The stop reason in the email (placement, memory) |
+| `portfolio-scheduled-job-failed-to-start` | A scheduled job could not start | The stop reason in the email. A placement failure (for example no memory left) creates no task, so it may send no email; it may show only in `portfolio-jobs-target-errors` (unverified) |
 | `portfolio-postgres-stopped` | The PostgreSQL task stopped | One per restart or deploy is expected. Repeating: `aws logs tail /portfolio/postgres --since 30m` |
 
 Target health for one app:

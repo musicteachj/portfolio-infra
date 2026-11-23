@@ -42,9 +42,11 @@ export class JobSchedule extends Construct {
       assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com', {
         conditions: {
           StringEquals: { 'aws:SourceAccount': stack.account },
-          // Only this one schedule, not any schedule in the account.
+          // Scheduler sends the schedule GROUP's ARN as aws:SourceArn, never the schedule's own.
+          // Scoping this to one schedule would deny every run at AssumeRole. Each role still runs
+          // only its own family (see the policy below).
           ArnEquals: {
-            'aws:SourceArn': `arn:aws:scheduler:${stack.region}:${stack.account}:schedule/${SCHEDULE_GROUP_NAME}/${family}`,
+            'aws:SourceArn': `arn:aws:scheduler:${stack.region}:${stack.account}:schedule-group/${SCHEDULE_GROUP_NAME}`,
           },
         },
       }),
@@ -79,8 +81,10 @@ export class JobSchedule extends Construct {
       target: {
         arn: cluster.clusterArn,
         roleArn: this.role.roleArn,
-        // The job runs again next hour, and a task that fails to start already sends an email
-        // (see JobAlerts), so a retry adds little.
+        // The job runs again next hour, so a retry adds little. A task that starts and fails, or
+        // that ECS stops as failed to start, sends an email (see JobAlerts). A placement failure
+        // (RunTask returns `failures` and creates no task) may send none, and whether Scheduler
+        // counts it in TargetErrorCount is unverified (the plan's Task 1 Step 3 observes it once).
         retryPolicy: { maximumRetryAttempts: 0 },
         ecsParameters: {
           taskDefinitionArn: `arn:aws:ecs:${stack.region}:${stack.account}:task-definition/${family}:${revision}`,
