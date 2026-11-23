@@ -103,7 +103,8 @@ observed; check `aws route53 get-health-check-status --health-check-id <id>` and
    `aws scheduler list-schedules --group-name portfolio-jobs --query 'Schedules[].[Name,State]'`).
    Expect "job failed to start" emails (`portfolio-scheduled-job-failed-to-start`) until each app's
    workflow has pushed an image again: the pinned revisions point at images in a newly emptied
-   repository.
+   repository. To make sure the schedules point at the revisions just deployed, finish this step with
+   the revision check (Phase 3 plan, Task 1, Interfaces) and one more `PortfolioApps` deploy.
 8. Run the checks in `patching.md`, "After every reboot". Expect a `portfolio-server-cpu-credits-low`
    email for about 4 hours (a new instance has standard credits), then OK, and one
    `portfolio-postgres-stopped` per PostgreSQL restart.
@@ -256,7 +257,8 @@ Changing SSM alone changes nothing: the password only seeds a brand-new data fol
    fails, do not restart PostgreSQL: retry it (the container still holds the old password).
    If PostgreSQL did restart between step 1 and this step, the container's `POSTGRES_PASSWORD` now
    holds the new value while the database still has the old password. Fall back to the container's local Unix socket, which lets the
-   superuser log in without a password: `sudo docker exec -it "$PG" psql -U postgres` (no `-h`),
+   superuser log in without a password. The restart gave the container a new name, so rerun the `PG=` line
+   from step 2 first, then `sudo docker exec -it "$PG" psql -U postgres` (no `-h`),
    then `\password postgres` as above.
 3. Restart PostgreSQL, so `POSTGRES_PASSWORD` matches again (every database app errors for about a
    minute, and one `portfolio-postgres-stopped` email):

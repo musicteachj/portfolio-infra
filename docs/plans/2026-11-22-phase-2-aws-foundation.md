@@ -247,7 +247,7 @@ What the script does, in order:
 
 - [x] **Step 1: Write the failing tests:**
   - `'joins the cluster with task roles on'`: contains `ECS_CLUSTER=portfolio` and `ECS_ENABLE_TASK_IAM_ROLE=true`.
-  - `'never formats a volume that already has a filesystem'`: the `mkfs.xfs` line also contains `blkid` and `||`, and no line runs `mkfs` unguarded.
+  - `'never formats a volume that already has a filesystem'`: the script captures `rc=0; blkid -p ... || rc=$?`, runs `mkfs.xfs` only under `if [ "$rc" -eq 2 ]`, and no line runs `mkfs` unguarded (or with `-f`).
   - `'mounts /data by label with nofail'`: contains `LABEL=pfolio-data /data xfs defaults,nofail`.
   - `'adds the fstab and swap lines only once'`: both appends are guarded by `grep -q`.
   - `'gives the stateful apps their own folders'`: contains `chown 999:999 /data/postgres` and `chown -R 10001:10001 /data/folio`.
