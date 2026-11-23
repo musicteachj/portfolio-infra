@@ -223,6 +223,7 @@ For each app, in order (Packwright, Open Door, Resume IQ, Folio):
   - `create-service` and `update-service` always pass the full task-definition revision ARN (the deploy role's `ecs:task-definition` condition denies calls without it).
   - Services and task definitions are created by each app's deploy workflow; slugs are `opendoor`, `packwright`, `resumeiq`, `folio`; secrets are listed in `docs/secrets.md`; nothing secret goes in a task definition's plain environment.
   - Stateful services (Folio) use the placement constraint `attribute:data-mounted == true`, like PostgreSQL.
+  - The deploy roles have no `ecs:TagResource`. If a deploy script passes `--tags` or `--propagate-tags` to `create-service` or `run-task`, first add `ecs:TagResource` (scoped to the app's own service and tasks) to its deploy role.
 
 ## Phase 4: portfolio links
 

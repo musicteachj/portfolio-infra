@@ -109,6 +109,8 @@ export class Postgres extends Construct {
         deploymentCircuitBreaker: { enable: true, rollback: true },
       },
       // Never start where /data is not really mounted: it would initialize a database on the root disk.
+      // The attribute is re-evaluated on every boot, before ECS starts (portfolio-data-mounted-attribute.service):
+      // it is "true" only if /data is a mount point at that moment, and "false" otherwise.
       placementConstraints: [
         { type: 'memberOf', expression: `attribute:${DATA_MOUNTED_ATTRIBUTE} == ${DATA_MOUNTED_VALUE}` },
       ],

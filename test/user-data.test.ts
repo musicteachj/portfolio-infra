@@ -1,4 +1,7 @@
 import { execFileSync } from 'node:child_process'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DATA_MOUNTED_ATTRIBUTE, DATA_VOLUME_LABEL, DATA_MOUNTED_VALUE, bootScript, cloudWatchAgentConfig } from '../lib/constructs/user-data'
 
@@ -14,6 +17,19 @@ function agentJsonFromScript(): unknown {
   expect(end).toBeGreaterThan(start)
   return JSON.parse(lines.slice(start + 1, end).join('\n'))
 }
+
+function heredocBody(startMatch: string): string[] {
+  const start = lines.findIndex((l) => l.includes(startMatch) && l.includes("<<'"))
+  expect(start).toBeGreaterThanOrEqual(0)
+  const marker = /<<'(\w+)'/.exec(lines[start])![1]
+  const end = lines.findIndex((l, i) => i > start && l === marker)
+  expect(end).toBeGreaterThan(start)
+  return lines.slice(start + 1, end)
+}
+
+const SCRIPT_PATH = '/usr/local/sbin/portfolio-data-mounted-attribute'
+const TRUE_LINE = `ECS_INSTANCE_ATTRIBUTES={"${DATA_MOUNTED_ATTRIBUTE}":"${DATA_MOUNTED_VALUE}"}`
+const FALSE_LINE = `ECS_INSTANCE_ATTRIBUTES={"${DATA_MOUNTED_ATTRIBUTE}":"false"}`
 
 describe('bootScript', () => {
   it('starts with strict mode', () => {
@@ -33,9 +49,9 @@ describe('bootScript', () => {
 
   it('writes the ECS config whole so a re-run never duplicates lines', () => {
     expect(lines.some((l) => l.startsWith('cat > /etc/ecs/ecs.config'))).toBe(true)
-    const appends = lines.filter((l) => l.includes('>> /etc/ecs/ecs.config'))
-    expect(appends).toHaveLength(1)
-    expect(appends[0]).toContain('grep -q')
+    // The one-time grep-guarded append is gone: the attribute script owns that line.
+    expect(lines.filter((l) => l.includes('>> /etc/ecs/ecs.config'))).toHaveLength(0)
+    expect(script).not.toContain('grep -q \'data-mounted\'')
   })
 
   it('never formats a volume that already has a filesystem', () => {
@@ -62,20 +78,56 @@ describe('bootScript', () => {
     expect(script).not.toContain('mount -a')
   })
 
-  it('marks the instance data-mounted only inside the mounted branch', () => {
-    const attr = lines.findIndex((l) => l.includes(`"${DATA_MOUNTED_ATTRIBUTE}":"${DATA_MOUNTED_VALUE}"`))
-    const check = lines.findIndex((l) => l.includes('if mountpoint -q /data'))
-    const elseIdx = lines.findIndex((l, i) => i > check && l === '    else')
+  it('runs the attribute script on the first boot, after the folders, then restarts ECS', () => {
+    const run = lines.findIndex((l) => l.startsWith(SCRIPT_PATH))
     const chown = lines.findIndex((l) => l.includes('chown -R 10001:10001'))
-    expect(attr).toBeGreaterThan(chown)
-    expect(attr).toBeGreaterThan(check)
-    expect(attr).toBeLessThan(elseIdx)
-    expect(lines[attr]).toContain('grep -q')
-    expect(lines[attr]).toContain('ECS_INSTANCE_ATTRIBUTES=')
-    expect(lines[attr + 1]).toContain('systemctl try-restart ecs --no-block || true')
+    expect(run).toBeGreaterThan(chown)
+    expect(lines[run + 1]).toBe('systemctl try-restart ecs --no-block || true')
     // The base config written at the start has no attribute line.
     const eof = lines.indexOf('ECSEOF')
     expect(lines.slice(0, eof).join('\n')).not.toContain('ECS_INSTANCE_ATTRIBUTES')
+  })
+
+  it('installs the attribute script as mode 755', () => {
+    const cat = lines.findIndex((l) => l.startsWith(`cat > ${SCRIPT_PATH} <<'`))
+    expect(cat).toBeGreaterThan(-1)
+    expect(lines).toContain(`chmod 755 ${SCRIPT_PATH}`)
+  })
+
+  it('has the script remove the old line and write true or false', () => {
+    const body = heredocBody(SCRIPT_PATH).join('\n')
+    expect(body).toContain("sed -i '/^ECS_INSTANCE_ATTRIBUTES=/d'")
+    expect(body).toContain(TRUE_LINE)
+    expect(body).toContain(FALSE_LINE)
+    expect(body).toContain('mountpoint -q')
+    expect(body).toContain('>&2')
+  })
+
+  it('installs and enables a oneshot unit that runs before ECS starts', () => {
+    const unit = heredocBody('/etc/systemd/system/portfolio-data-mounted-attribute.service')
+    expect(unit).toEqual([
+      '[Unit]',
+      'Description=Advertise whether /data is mounted to the ECS agent',
+      'After=local-fs.target data.mount',
+      'Before=ecs.service',
+      '',
+      '[Service]',
+      'Type=oneshot',
+      `ExecStart=${SCRIPT_PATH}`,
+      '',
+      '[Install]',
+      'WantedBy=multi-user.target',
+    ])
+    expect(lines).toContain('systemctl enable portfolio-data-mounted-attribute.service')
+    const enable = lines.indexOf('systemctl enable portfolio-data-mounted-attribute.service')
+    expect(lines.slice(0, enable).lastIndexOf('systemctl daemon-reload')).toBeGreaterThan(
+      lines.findIndex((l) => l.includes('portfolio-data-mounted-attribute.service <<')),
+    )
+  })
+
+  it('installs the attribute unit before the data volume steps, so a later boot always has it', () => {
+    const enable = lines.indexOf('systemctl enable portfolio-data-mounted-attribute.service')
+    expect(enable).toBeLessThan(lines.findIndex((l) => l.startsWith('VOL_ID=')))
   })
 
   it('installs the metadata block before anything that can fail', () => {
@@ -106,7 +158,7 @@ describe('bootScript', () => {
   it('mounts /data by label with nofail', () => {
     expect(script).toContain('LABEL=pfolio-data /data xfs defaults,nofail 0 2')
     expect(script).toContain("grep -q 'LABEL=pfolio-data' /etc/fstab")
-    expect(script).not.toContain('portfolio-data')
+    expect(script).not.toContain('LABEL=portfolio-data')
   })
 
   it('uses an XFS label of at most 12 characters, the same one in mkfs and fstab', () => {
@@ -124,7 +176,7 @@ describe('bootScript', () => {
 
   it('never lets a missing ecs unit abort the script', () => {
     expect(lines.filter((l) => l.includes('systemctl try-restart ecs'))).toEqual([
-      '      systemctl try-restart ecs --no-block || true',
+      'systemctl try-restart ecs --no-block || true',
     ])
   })
 
@@ -180,6 +232,57 @@ describe('bootScript', () => {
     expect(script).toContain(
       '/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json',
     )
+  })
+
+  describe('the attribute script, run for real', () => {
+    function run(mounted: boolean, initial: string): { config: string } {
+      const dir = mkdtempSync(join(tmpdir(), 'attr-'))
+      const bin = join(dir, 'bin')
+      mkdirSync(bin)
+      // mountpoint does not exist on macOS and would need root paths on Linux: a stub decides instead.
+      writeFileSync(join(bin, 'mountpoint'), `#!/bin/sh\nexit ${mounted ? 0 : 1}\n`)
+      // BSD sed needs an explicit backup suffix after -i; GNU sed does not.
+      writeFileSync(
+        join(bin, 'sed'),
+        '#!/bin/sh\nif /usr/bin/sed --version >/dev/null 2>&1; then exec /usr/bin/sed "$@"; fi\nshift\nexec /usr/bin/sed -i "" "$@"\n',
+      )
+      chmodSync(join(bin, 'mountpoint'), 0o755)
+      chmodSync(join(bin, 'sed'), 0o755)
+      const scriptFile = join(dir, 'attr.sh')
+      writeFileSync(scriptFile, heredocBody(SCRIPT_PATH).join('\n') + '\n')
+      const config = join(dir, 'ecs.config')
+      writeFileSync(config, initial)
+      execFileSync('bash', [scriptFile], {
+        env: {
+          PATH: `${bin}:/usr/bin:/bin`,
+          PORTFOLIO_ECS_CONFIG: config,
+          PORTFOLIO_DATA_DIR: join(dir, 'data'),
+          PORTFOLIO_MOUNT_WAIT_SECONDS: '0',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      return { config: readFileSync(config, 'utf8') }
+    }
+
+    const base = 'ECS_CLUSTER=portfolio\nECS_ENABLE_TASK_IAM_ROLE=true\n'
+
+    it('replaces an old true line with exactly one false line when /data is not mounted', () => {
+      const { config } = run(false, `${base}${TRUE_LINE}\n`)
+      const attrs = config.split('\n').filter((l) => l.startsWith('ECS_INSTANCE_ATTRIBUTES='))
+      expect(attrs).toEqual([FALSE_LINE])
+      expect(config).not.toContain('"true"')
+      expect(config).toContain('ECS_CLUSTER=portfolio')
+    })
+
+    it('replaces an old false line with exactly one true line when /data is mounted', () => {
+      const { config } = run(true, `${base}${FALSE_LINE}\n`)
+      expect(config.split('\n').filter((l) => l.startsWith('ECS_INSTANCE_ATTRIBUTES='))).toEqual([TRUE_LINE])
+    })
+
+    it('adds the line when there was none', () => {
+      const once = run(true, base).config
+      expect(once.split('\n').filter((l) => l.startsWith('ECS_INSTANCE_ATTRIBUTES='))).toEqual([TRUE_LINE])
+    })
   })
 
   it('is valid bash', () => {

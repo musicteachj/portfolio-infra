@@ -28,7 +28,34 @@ export const DATA_VOLUME_LABEL = 'pfolio-data'
 
 export const DATA_MOUNTED_ATTRIBUTE = 'data-mounted'
 export const DATA_MOUNTED_VALUE = 'true'
-const ATTR_LINE = `ECS_INSTANCE_ATTRIBUTES=${JSON.stringify({ [DATA_MOUNTED_ATTRIBUTE]: DATA_MOUNTED_VALUE })}`
+const attrLine = (value: string) => `ECS_INSTANCE_ATTRIBUTES=${JSON.stringify({ [DATA_MOUNTED_ATTRIBUTE]: value })}`
+
+export const ATTRIBUTE_SCRIPT_PATH = '/usr/local/sbin/portfolio-data-mounted-attribute'
+export const ATTRIBUTE_UNIT = 'portfolio-data-mounted-attribute.service'
+
+/**
+ * Runs on every boot, before the ECS agent starts. It rewrites the one ECS_INSTANCE_ATTRIBUTES line so the
+ * attribute always reflects whether /data is mounted right now. It writes "false" rather than deleting the
+ * line: ECS overwrites an attribute's value on registration, but removing a custom attribute from ecs.config
+ * may not clear it on an already-registered container instance. The three variables are overridable so the
+ * script can be tested without root; production uses the defaults.
+ */
+export const dataMountedAttributeScript: string[] = [
+  '#!/bin/bash',
+  'set -u',
+  'CONFIG="${PORTFOLIO_ECS_CONFIG:-/etc/ecs/ecs.config}"',
+  'DATA_DIR="${PORTFOLIO_DATA_DIR:-/data}"',
+  'WAIT="${PORTFOLIO_MOUNT_WAIT_SECONDS:-60}"',
+  'waited=0',
+  'while ! mountpoint -q "$DATA_DIR" && [ "$waited" -lt "$WAIT" ]; do sleep 2; waited=$((waited + 2)); done',
+  "sed -i '/^ECS_INSTANCE_ATTRIBUTES=/d' \"$CONFIG\"",
+  'if mountpoint -q "$DATA_DIR"; then',
+  `  echo '${attrLine(DATA_MOUNTED_VALUE)}' >> "$CONFIG"`,
+  'else',
+  `  echo '${attrLine('false')}' >> "$CONFIG"`,
+  '  echo "ERROR: $DATA_DIR is not a mount point; advertising data-mounted=false" >&2',
+  'fi',
+]
 
 const IPT = 'iptables -C DOCKER-USER -i docker+ -d 169.254.169.254/32 -j DROP || iptables -I DOCKER-USER 1 -i docker+ -d 169.254.169.254/32 -j DROP'
 
@@ -72,6 +99,28 @@ export function bootScript(opts: BootScriptOptions): string[] {
     'systemctl daemon-reload',
     'systemctl enable --now --no-block block-imds-from-containers.service',
 
+    // On every boot, before the ECS agent starts, re-evaluate the data-mounted attribute.
+    `cat > ${ATTRIBUTE_SCRIPT_PATH} <<'ATTRSCRIPTEOF'`,
+    ...dataMountedAttributeScript,
+    'ATTRSCRIPTEOF',
+    `chmod 755 ${ATTRIBUTE_SCRIPT_PATH}`,
+    `cat > /etc/systemd/system/${ATTRIBUTE_UNIT} <<'ATTRUNITEOF'`,
+    '[Unit]',
+    'Description=Advertise whether /data is mounted to the ECS agent',
+    'After=local-fs.target data.mount',
+    'Before=ecs.service',
+    '',
+    '[Service]',
+    'Type=oneshot',
+    `ExecStart=${ATTRIBUTE_SCRIPT_PATH}`,
+    '',
+    '[Install]',
+    'WantedBy=multi-user.target',
+    'ATTRUNITEOF',
+    'systemctl daemon-reload',
+    // No --now: the first boot runs the script directly, after the data folders exist.
+    `systemctl enable ${ATTRIBUTE_UNIT}`,
+
     // The data volume. The id may be a token, so the dash is stripped in shell.
     `VOL_ID="${opts.dataVolumeId}"`,
     'DEV="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${VOL_ID//-/}"',
@@ -90,11 +139,8 @@ export function bootScript(opts: BootScriptOptions): string[] {
     '      chmod 700 /data/postgres',
     '      mkdir -p /data/folio/storage /data/folio/chroma',
     '      chown -R 10001:10001 /data/folio',
-    // Only now may stateful tasks be placed here. The ECS agent may already be running, so restart it.
-    `      grep -q '${DATA_MOUNTED_ATTRIBUTE}' /etc/ecs/ecs.config || echo '${ATTR_LINE}' >> /etc/ecs/ecs.config`,
-    '      systemctl try-restart ecs --no-block || true',
     '    else',
-    '      echo "ERROR: /data is not a mount point; skipping data folders and the data-mounted attribute" >&2',
+    '      echo "ERROR: /data is not a mount point; skipping data folders" >&2',
     '    fi',
     '  else',
     '    echo "ERROR: blkid failed on $DEV (exit $rc); skipping format, mount, and data folders" >&2',
@@ -102,6 +148,10 @@ export function bootScript(opts: BootScriptOptions): string[] {
     'else',
     '  echo "ERROR: data volume $DEV did not appear within 300 s; skipping format, mount, and data folders" >&2',
     'fi',
+
+    // Write the attribute (true if /data is mounted, false otherwise). The ECS agent may already be running, so restart it.
+    `${ATTRIBUTE_SCRIPT_PATH} || echo "ERROR: ${ATTRIBUTE_SCRIPT_PATH} failed" >&2`,
+    'systemctl try-restart ecs --no-block || true',
 
     // 2 GiB swap.
     '[ -e /swapfile ] || { dd if=/dev/zero of=/swapfile bs=1M count=2048 && chmod 600 /swapfile && mkswap /swapfile; }',

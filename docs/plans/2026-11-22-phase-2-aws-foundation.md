@@ -57,7 +57,7 @@ portfolio-infra/
   lib/long-lived-stack.ts
   lib/apps-stack.ts
   lib/constructs/user-data.ts      the server's boot script, as a pure function
-  lib/constructs/server.ts         instance, launch template, EIP, volume attachment, instance alarms
+  lib/constructs/server.ts         instance (metadata options on the instance), EIP, volume attachment, instance alarms
   lib/constructs/postgres.ts       PostgreSQL task definition and service
   lib/constructs/edge.ts           ALB, listeners, access logs
   lib/constructs/waf.ts            web ACL and its three rules
@@ -273,14 +273,14 @@ What the script does, in order:
 - [x] **Step 1: Write the failing tests:**
   - `'builds a two-subnet public VPC with no NAT'`: `AWS::EC2::VPC` `CidrBlock: '10.20.0.0/16'`, exactly 2 `AWS::EC2::Subnet` (one in each of `CONFIG.primaryAz` and `CONFIG.secondaryAz`, both public), and 0 `AWS::EC2::NatGateway`.
   - `'pins the server so a deploy never replaces it'`: one `AWS::EC2::Instance` whose `ImageId` is the literal `CONFIG.amiId` (not a parameter or SSM reference), `InstanceType: 't3a.medium'`, `CreditSpecification.CPUCredits: 'standard'`, in the `CONFIG.primaryAz` subnet, with an encrypted 30 GB gp3 root.
-  - `'requires IMDSv2 with a hop limit of 1'`: the instance's launch template has `HttpTokens: 'required'` and `HttpPutResponseHopLimit: 1`.
+  - `'requires IMDSv2 with a hop limit of 1'`: the instance's `MetadataOptions` has `HttpTokens: 'required'` and `HttpPutResponseHopLimit: 1`.
   - `'allows no SSH and accepts only the load balancer'`: the server's security group has no ingress on 22. Its only ingress is TCP 32768 to 65535 from a security group (filled by Task 7). This test asserts no `CidrIp` ingress at all.
   - `'attaches the retained volume and an Elastic IP'`: one `AWS::EC2::VolumeAttachment` whose `VolumeId` resolves the SSM parameter `/portfolio/infra/data-volume-id`, and one `AWS::EC2::EIP` with an association to the instance.
   - `'lets the server run ECS and Session Manager, and nothing more'`: the instance role has exactly the managed policies `service-role/AmazonEC2ContainerServiceforEC2Role`, `AmazonSSMManagedInstanceCore`, and `CloudWatchAgentServerPolicy`.
   - `'names the cluster portfolio, with Container Insights off'`: `AWS::ECS::Cluster` `ClusterName: 'portfolio'`, and its settings have `containerInsights: 'disabled'`.
   - `'alarms on the server'` (all to the alerts topic): `StatusCheckFailed_System` with an `arn:aws:automate:us-east-1:ec2:recover` action; `StatusCheckFailed_Instance` with `arn:aws:automate:us-east-1:ec2:reboot`; `CPUCreditBalance` below 100; `CWAgent` `mem_used_percent` above 85; `CWAgent` `disk_used_percent` above 80 for `path` `/data`.
 - [x] **Step 2:** Run them. Expected: FAIL.
-- [x] **Step 3:** Implement. The launch template carries the metadata options and is attached to the instance by `LaunchTemplate` ID and version (an escape hatch on `CfnInstance`). Set `userDataCausesReplacement: false`. The user data is `bootScript({ clusterName: 'portfolio', dataVolumeId, region })`. Use device name `/dev/sdf` for the attachment.
+- [x] **Step 3:** Implement. The metadata options sit on the instance itself (`MetadataOptions` on `AWS::EC2::Instance`), with no launch template, because a `LaunchTemplate` on an instance is replace-on-update (decided in review, 2026-11-22). Set `userDataCausesReplacement: false`. The user data is `bootScript({ clusterName: 'portfolio', dataVolumeId, region })`. Use device name `/dev/sdf` for the attachment.
 - [x] **Step 4:** Run the tests and the synth. Expected: PASS.
 - [x] **Step 5: Stop (commit):** `feat: the server and the cluster`.
 
@@ -422,7 +422,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 - [x] **Step 3:** Implement.
 - [x] **Step 4:** Run everything: `npm test`, `npm run typecheck`, `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
 - [x] **Step 5: Stop (commit):** `feat: alerts for failed scheduled jobs and load balancer errors`.
-- [ ] **Step 6: PR checkpoint.** If the repo is on GitHub (Task 1 Step 7), stop for James's OK to push the branch and open a PR into `main`, and suggest a review before merging.
+- [x] **Step 6: PR checkpoint.** If the repo is on GitHub (Task 1 Step 7), stop for James's OK to push the branch and open a PR into `main`, and suggest a review before merging.
 
 ---
 
