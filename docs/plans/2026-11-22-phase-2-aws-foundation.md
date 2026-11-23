@@ -466,17 +466,17 @@ Every step here changes AWS. For each stack: run `npx cdk diff <Stack> --profile
 **Files (in `my-portfolio`, on a branch from its deploy branch):**
 - Modify: `.github/workflows/deploy-aws.yml`
 
-- [ ] **Step 1:** Change the deploy job:
+- [x] **Step 1:** Change the deploy job:
   - `permissions: { contents: read, id-token: write }` on the deploy job only, with `contents: read` at the top level.
   - `environment: production`.
   - `aws-actions/configure-aws-credentials` with `role-to-assume: arn:aws:iam::<account>:role/portfolio-site-deploy` and no access key inputs.
   - Pin every action to a commit SHA, with its version as a comment, each checked against its tag through the action's own repository.
 
   Also carry the same change into `nuxt-rewrite` if that branch has its own copy of the workflow, and say which.
-- [ ] **Step 2: Stop (GitHub settings, with James's OK):**
+- [x] **Step 2: Stop (GitHub settings, with James's OK):**
   - Create the repo's `production` environment, limited to the `main` branch.
   - Turn on secret scanning, push protection, and Dependabot alerts if they're off.
-- [ ] **Step 3: Stop (commit, push, PR, each with James's OK).** After James merges, watch the deploy run. The S3 sync and the CloudFront invalidation must pass under the role.
+- [x] **Step 3: Stop (commit, push, PR, each with James's OK).** After James merges, watch the deploy run. The S3 sync and the CloudFront invalidation must pass under the role.
 - [ ] **Step 4: Retire the key** (AWS and GitHub changes, so they need OK):
   - Deactivate the `github-actions-deploy` access key. Wait for one more green deploy, then delete the key and the user.
   - Delete the repo secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
@@ -503,9 +503,9 @@ Every step here changes AWS. For each stack: run `npx cdk diff <Stack> --profile
     - TLS stays on.
     - The connection strings (naming their databases) go into SSM.
   - **OpenAI:** a hard limit on Folio's project, with auto-recharge off.
-- [ ] **Step 2:** Write the runbooks from design 5.7 and 5.10 item 10:
+- [x] **Step 2:** Write the runbooks from design 5.7 and 5.10 item 10:
   - **`incident.md`:**
-    - **AI spend spike:** set `AI_MONTHLY_BUDGET_USD=0` in that app's task definition and redeploy. Archiving the Anthropic workspace is the instant backstop.
+    - **AI spend spike:** set the SSM String `/portfolio/<slug>/AI_MONTHLY_BUDGET_USD` to `0` and force a new deployment. Disabling that app's Anthropic API key is the instant backstop (archiving a workspace is not reversible).
     - **Leaked secret:** rotate it in SSM and restart. For an AWS key, deactivate it and check CloudTrail.
     - **App compromised:** scale its service to 0. Failover takes about 3 minutes.
     - **AWS bill spike:** go from the anomaly email to Cost Explorer. Stop the instance if needed.

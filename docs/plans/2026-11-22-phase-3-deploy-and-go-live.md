@@ -62,16 +62,18 @@
 
 **`deploy/deploy.sh <image>`**, under `set -euo pipefail` (never `set -x`):
 1. Renders each `deploy/ecs/*.json` with `jq` (no `envsubst`, so nothing else expands).
-2. Registers every task definition, and keeps the new `web` revision ARN.
+2. Registers every task definition, and keeps the new `web` revision ARN. It also keeps the new revision number of each scheduled job (`cleanup.json`) for step 7. The schedule reads its parameter at the next `PortfolioApps` deploy (Task 1), never on its own.
 3. If `setup.json` exists: runs it with `aws ecs run-task --cluster portfolio --launch-type EC2`, then `aws ecs wait tasks-stopped`. If any container's `exitCode` isn't `0`, it prints the last 50 log lines and exits 1 **before the service is touched**.
 4. If `describe-services` finds `<slug>` `ACTIVE`: runs `update-service --task-definition <web arn>`. Otherwise it creates the service from `service.json`.
 5. Runs `aws ecs wait services-stable --cluster portfolio --services <slug>`.
 6. Runs `deploy/smoke.sh`.
+7. Only after `smoke.sh` passes, writes each job's revision number to the String parameter `/portfolio/<slug>/<job>-revision` (`aws ssm put-parameter --overwrite`), so a failed release never leaves its revision for the next infra deploy to schedule.
 
 **`deploy/smoke.sh`:** every request uses `curl --connect-to <host>:443:${ALB_DNS_NAME}:443 https://<host>/...`. That works before and after the DNS record exists. Each app's three checks come from its notes. Any failure exits 1.
 
 **The workflow:** a `deploy` job added at the end of the repo's existing CI workflow.
-- **Trigger:** `if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')`. Its `needs` are every job in that workflow.
+- **Trigger:** the workflow gains `on: workflow_dispatch`, and the job has `if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')`. Its `needs` are every job in that workflow.
+- **A run by hand on `main`** (`workflow_dispatch`) redeploys the current commit with no new one. The runbooks use it for the monthly image rebuild (`docs/runbooks/patching.md`) and to re-create the services after a rebuild (`docs/runbooks/restore.md`). It still waits for the `production` approval. (Re-running an old run is not a substitute: GitHub allows re-runs only within 30 days.)
 - **Environment and permissions:** `environment: production`, `permissions: { contents: read, id-token: write }` on this job only, and `concurrency: { group: deploy-production, cancel-in-progress: false }`.
 - **Steps:** every action pinned to a commit SHA, with its version as a comment:
   1. `actions/checkout`
@@ -82,7 +84,7 @@
 
 **Repo settings** (Claude, with OK):
 - Variables `AWS_ACCOUNT_ID`, `ALB_DNS_NAME`, and `TARGET_GROUP_ARN` (from `aws elbv2 describe-target-groups --names <slug>`).
-- A `production` environment limited to the `main` branch.
+- A `production` environment: **required reviewer James**, `prevent_self_review` false (James merges and approves his own deploys), and deployment branches `main` only. **Create it before the first merge to `main`:** GitHub creates an unprotected `production` the first time a job names it (Phase 2 Task 13). For example `gh api -X PUT repos/<owner>/<repo>/environments/production --input -` with `{"reviewers":[{"type":"User","id":<James's user ID>}],"prevent_self_review":false,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}`, then `gh api -X POST repos/<owner>/<repo>/environments/production/deployment-branch-policies -f name=main -f type=branch`. Read it back (`gh api repos/<owner>/<repo>/environments/production`) before the merge.
 
 **`deploy/ecs/service.json`:**
 - `cluster: portfolio`, `serviceName: <slug>`, `launchType: EC2`, `desiredCount: 1`.
@@ -91,7 +93,7 @@
 - `deploymentConfiguration`:
   - `deploymentCircuitBreaker: { enable: true, rollback: true }`
   - minimum and maximum percent `100` and `200`, or `0` and `100` for Folio
-- `placementConstraints: []`.
+- `placementConstraints: []` on the service. Folio's constraint is on its task definitions (Task 8).
 
 ## The go-live checklist (every app; record each result in its task)
 
@@ -117,21 +119,26 @@
 
 **Files:**
 - Create: `lib/constructs/job-schedule.ts`, `test/job-schedule.test.ts`
-- Modify: `lib/apps.ts` (add `jobs: { name: 'cleanup'; memoryNote: string }[]` per app: `opendoor`, `resumeiq`, and `folio` each have one `cleanup`; `packwright` has none), `lib/apps-stack.ts`, `docs/runbooks/incident.md`
+- Modify: `lib/apps.ts` (add `jobs: { name: 'cleanup'; memoryNote: string }[]` per app: `opendoor`, `resumeiq`, and `folio` each have one `cleanup`; `packwright` has none), `lib/apps-stack.ts`, `lib/constructs/app-slot.ts` (the deploy role may write its own `-revision` parameters), `docs/runbooks/incident.md`
 
 **Interfaces:**
-- Produces: `class JobSchedule extends Construct` with props `{ app: AppSpec; job: string; cluster: ecs.ICluster; executionRole: iam.IRole; taskRole: iam.IRole; group: scheduler.CfnScheduleGroup; enabled: boolean }`. It schedules `rate(1 hour)`, runs task definition `arn:aws:ecs:us-east-1:<account>:task-definition/<slug>-<job>` (the family, so the latest active revision), `LaunchType: EC2`, `Group: 'scheduled'`, and `State` `ENABLED` only when `enabled`. A role for the schedule may run only that family and pass only that app's two roles. `enabled` is `app.live`.
+- Produces: `class JobSchedule extends Construct` with props `{ app: AppSpec; job: string; cluster: ecs.ICluster; executionRole: iam.IRole; taskRole: iam.IRole; group: scheduler.CfnScheduleGroup }`. It schedules `rate(1 hour)`, runs task definition `arn:aws:ecs:us-east-1:<account>:task-definition/<slug>-<job>:<revision>`, `LaunchType: EC2`, `Group: 'scheduled'`, `State: 'ENABLED'`. **The revision is pinned, never the bare family** (design section 8, 2026-11-22): it comes from the String parameter `/portfolio/<slug>/<job>-revision` (`ssm.StringParameter.valueForStringParameter`), which `deploy.sh` writes. CloudFormation resolves it at each `PortfolioApps` deploy, so a revision registered later (even by a compromised deploy role, since `RegisterTaskDefinition` is `*`) runs only after James's next infra deploy. A role for the schedule may run only that family and pass only that app's two roles.
+- **A schedule exists only for apps with `live: true`.** The parameter exists by then (the app's first deploy wrote it), and a missing parameter would fail the whole `PortfolioApps` deploy.
+- `AppSlot`'s deploy role gains `ssm:PutParameter` on `arn:aws:ssm:<region>:<account>:parameter/portfolio/<slug>/*-revision` only.
+- **Revision check, before every `PortfolioApps` deploy** (not only ones you expect to move a revision: each deploy picks up whatever is in `/portfolio/<slug>/*-revision` at that moment, and a moved revision makes CloudFormation update that schedule and write `State: ENABLED`, undoing a paused schedule): read `/portfolio/<slug>/<job>-revision` and check `aws ecs describe-task-definition --task-definition <slug>-<job>:<revision> --query 'taskDefinition.containerDefinitions[].image'` names the image tag of the `main` commit James approved. `cdk diff` does not show a changed parameter value.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `'runs each app's cleanup hourly on the cluster'`: an `AWS::Scheduler::Schedule` in group `portfolio-jobs`, `ScheduleExpression: 'rate(1 hour)'`, target ECS parameters with `TaskDefinitionArn` ending `task-definition/opendoor-cleanup`, `LaunchType: 'EC2'`, `Group: 'scheduled'`.
-  - `'stays off until the app is live'`: `State: 'DISABLED'` while `live: false`.
+  - `'runs each live app's cleanup hourly on the cluster'`: with `opendoor` live, an `AWS::Scheduler::Schedule` in group `portfolio-jobs`, `ScheduleExpression: 'rate(1 hour)'`, target ECS parameters with `TaskDefinitionArn` built from `task-definition/opendoor-cleanup:` and the `/portfolio/opendoor/cleanup-revision` parameter, `LaunchType: 'EC2'`, `Group: 'scheduled'`.
+  - `'never runs the bare family'`: no `TaskDefinitionArn` ends in `task-definition/<slug>-cleanup` without a revision.
+  - `'has no schedule until the app is live'`: no schedule names an app with `live: false`.
+  - `'lets each deploy role write only its own revision parameters'`: `ssm:PutParameter` on `parameter/portfolio/opendoor/*-revision`, and nothing else in SSM.
   - `'may run only its own job'`: the schedule role allows `ecs:RunTask` on `task-definition/opendoor-cleanup*` with `ecs:cluster` equal to the cluster ARN, and `iam:PassRole` on exactly `opendoor-execution` and `opendoor-task`.
   - `'Packwright has no scheduled job'`: no schedule names `packwright`.
 - [ ] **Step 2:** Run it. Expected: FAIL.
-- [ ] **Step 3:** Implement. **Check the family-only ARN before relying on it:** after the first app's cleanup family exists (Task 5), confirm in the schedule's next run that Scheduler accepted the ARN without a revision. If it refuses, change the construct to take the revision from an SSM String parameter `/portfolio/<slug>/<job>-revision` that `deploy.sh` writes, and add that to the deploy contract.
-- [ ] **Step 4:** Rewrite `docs/runbooks/incident.md`'s "AI spend spike": "Set `/portfolio/<slug>/AI_MONTHLY_BUDGET_USD` to `0` and run `aws ecs update-service --cluster portfolio --service <slug> --force-new-deployment`."
+- [ ] **Step 3:** Implement. After the first app's cleanup goes live (Task 5 Step 6), confirm in the schedule's first run that the task's `taskDefinitionArn` carries the pinned revision.
+- [ ] **Step 4:** Confirm `docs/runbooks/incident.md`'s "AI spend spike" still says: "Set `/portfolio/<slug>/AI_MONTHLY_BUDGET_USD` to `0` and run `aws ecs update-service --cluster portfolio --service <slug> --force-new-deployment`" (written in Phase 2's runbooks), and that `docs/runbooks/patching.md`'s "Pause and resume the scheduled jobs" works against the real schedules.
 - [ ] **Step 5:** Run `npm test` and the synth. Expected: PASS.
-- [ ] **Step 6: Stop (commit, and a `cdk diff` and deploy of `PortfolioApps` with OK).** All schedules deploy disabled.
+- [ ] **Step 6: Stop (commit, and a `cdk diff` and deploy of `PortfolioApps` with OK).** No app is live yet, so no schedule deploys.
 
 ---
 
@@ -181,7 +188,7 @@
 - [ ] **Step 1 (James): Secrets.** In Parameter Store, create these under `/portfolio/packwright/`, following `docs/secrets.md`:
   - SecureStrings: `MONGODB_URI` (Atlas, naming database `packwright`), `ANTHROPIC_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `AUDIT_IP_HASH_KEY` (`openssl rand -hex 32`).
   - A String: `AI_MONTHLY_BUDGET_USD` = `0`.
-- [ ] **Step 2: Repo settings** (Claude, with OK): the three variables and the `production` environment.
+- [ ] **Step 2: Repo settings** (Claude, with OK): the three variables and the `production` environment (required reviewer James, `prevent_self_review` false, branch `main` only), **before Step 3's merge to `main`**. Read the environment back to confirm the reviewer.
 - [ ] **Step 3: Release** (OK): after Task 2's PR merges, fast-forward `main` to `dev` (`git push origin dev:main`, with no merge commit). The deploy job runs. Watch it to green.
 - [ ] **Step 4: First checks at budget 0:**
   - The startup log line says `(production)`.
@@ -226,14 +233,16 @@ As Task 2, with these values, all from `open-door/docs/DEPLOY.md` ("The task def
 
 ### Task 5: Open Door goes live
 
-- [ ] **Step 1 (James): Secrets** under `/portfolio/opendoor/`, per its notes. The database passwords come from `openssl rand -base64 32`, and the keyring is one line `1:<openssl rand -base64 32>`. Set `AI_MONTHLY_BUDGET_USD` = `0`.
+- [ ] **Step 1 (James): Secrets** under `/portfolio/opendoor/`, per its notes. The database passwords come from `openssl rand -hex 32` (no `/` or `+` inside a URL), and the keyring is one line `1:<openssl rand -base64 32>`. Set `AI_MONTHLY_BUDGET_USD` = `0`.
 - [ ] **Step 2: The database** (OK). Use a Session Manager shell on the server and the postgres container. Follow `open-door/docs/DEPLOY.md` "The database on the shared server" exactly:
   - `SET log_statement = 'none'; SET log_min_error_statement = 'panic';`
-  - then `scripts/image/postgres-open-door.sql`, with `OD_OWNER_PASSWORD` set from the same SSM value through `aws ssm get-parameter --with-decryption` inside the session, never echoed
+  - then `scripts/image/postgres-open-door.sql`, with `OD_OWNER_PASSWORD` set from the same SSM value, never echoed.
+  - **The password's only path** (the server's role is denied `/portfolio/*`, and Run Command is not used: SSM documents do not support `SecureString` references, and a value passed in would stay in the command's stored parameters). On the laptop, copy the owner's password out of its URL: `aws ssm get-parameter --with-decryption --name /portfolio/opendoor/MIGRATION_DATABASE_URL --query Parameter.Value --output text | sed -E 's#^[^:]+://[^:]+:([^@]+)@.*#\1#' | tr -d '\n' | pbcopy`. In the Session Manager shell: `sudo -i` (so the variable reaches `docker`), `read -rs OD_OWNER_PASSWORD && export OD_OWNER_PASSWORD` (paste; nothing echoes), then `PG=$(docker ps --filter label=com.amazonaws.ecs.task-definition-family=postgres --format '{{.Names}}')` and `docker exec -i -e OD_OWNER_PASSWORD "$PG" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 172.17.0.1 -U postgres -d postgres'` with the two `SET` lines and the script on stdin. Then `unset OD_OWNER_PASSWORD`, `exit`, and clear the laptop's clipboard (`pbcopy </dev/null`).
+  - **The superuser** logs in with `PGPASSWORD="$POSTGRES_PASSWORD"` inside the postgres container (psql does not read `POSTGRES_PASSWORD` itself).
 - [ ] **Step 3:** Repo settings, as Task 3 Step 2.
 - [ ] **Step 4: Release.** **At quiet hours (US evening or later; PLAN.md note):** the release PR into `main` with the eval waiver, merged by James. The deploy job runs, including the setup task.
 - [ ] **Step 5:** Go-live checks 1 to 11. Also confirm a `budget-sandbox` refusal tells the visitor they can start a new sandbox (PLAN.md note).
-- [ ] **Step 6:** `live: true` for `opendoor` (commit, then deploy `PortfolioApps` and `PortfolioLongLived`). The cleanup schedule turns on. Confirm its first run exits 0 (CloudWatch log `/portfolio/opendoor`), and run the Task 1 Step 3 check. Then check 12.
+- [ ] **Step 6:** `live: true` for `opendoor` (commit, run the revision check in Task 1's Interfaces, then deploy `PortfolioApps` and `PortfolioLongLived`). The cleanup schedule is created, pinned to the revision the release registered. Confirm the first run exits 0 (CloudWatch log `/portfolio/opendoor`) and run the Task 1 Step 3 check. Then check 12.
 - [ ] **Step 7:**
   - Budget `20`, force a new deployment, then check 13.
   - Update the PLAN.md row.
@@ -272,7 +281,7 @@ As Task 2, from `smart-resume-builder/docs/DEPLOYMENT.md`:
 ### Task 7: Resume IQ goes live
 
 - [ ] **Step 1 (James): Secrets** under `/portfolio/resumeiq/`. Set `AI_MONTHLY_BUDGET_USD` = `0`.
-- [ ] **Step 2: Database** (OK). Run the three statements from `docker/postgres-init/01-resumeiq-role.sql` as the superuser, with the password from SSM, under `log_statement = 'none'`.
+- [ ] **Step 2: Database** (OK). Run the three statements from `docker/postgres-init/01-resumeiq-role.sql` as the superuser, under `SET log_statement = 'none'; SET log_min_error_statement = 'panic';`, with the local password replaced by `PASSWORD :'rq_password'` after `\getenv rq_password RQ_PASSWORD`. The password takes the same only path as Open Door's (Task 5 Step 2): copied on the laptop out of `/portfolio/resumeiq/DATABASE_URL`, pasted into `read -rs RQ_PASSWORD` in a root Session Manager shell, passed with `docker exec -e RQ_PASSWORD`, and the superuser logs in with `PGPASSWORD="$POSTGRES_PASSWORD"`.
 - [ ] **Step 3:** Repo settings.
 - [ ] **Step 4:** Release into `main` (OK). The deploy runs the migrate task.
 - [ ] **Step 5:** Go-live checks 1 to 11.
@@ -288,13 +297,14 @@ As Task 2, from `brand-content-studio/docs/DEPLOY.md` ("ECS reference"):
   - Container `folio`, port 8000, 512/1024, `stopTimeout` 30, user 10001.
   - Host volumes `/data/folio/storage` to `/app/storage`, and `/data/folio/chroma` to `/app/chroma`.
   - Its container health check from the notes.
+  - `placementConstraints: [{ type: 'memberOf', expression: 'attribute:data-mounted == true' }]`, like PostgreSQL, so it never starts where `/data` is not mounted.
 - **`folio-cleanup`:**
   - Command `["python","-m","app.jobs.cleanup"]`, 128 MiB.
-  - The storage volume only.
+  - The storage volume only, and the same `data-mounted` placement constraint.
   - Env `DATABASE_NAME=folio`, and secrets `MONGODB_URL` and `JWT_SECRET_KEY` (PLAN.md note).
 - **Plain environment:** exactly the notes' list, with `FORWARDED_ALLOW_IPS=10.20.0.0/16`.
 - **Secrets:** `MONGODB_URL`, `JWT_SECRET_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `UNSPLASH_ACCESS_KEY`, `TURNSTILE_SECRET_KEY`, and `AI_MONTHLY_BUDGET_USD`. `TURNSTILE_SITE_KEY` is also from SSM.
-- **`service.json`: minimum 0%, maximum 100%** (Review Focus 2). Test `'never runs two copies on one data folder'`.
+- **`service.json`: minimum 0%, maximum 100%** (Review Focus 2). Test `'never runs two copies on one data folder'`, and `'runs only where /data is mounted'` (both task definitions carry the constraint).
 - **Smoke:**
   - `GET /` returns 200.
   - `GET /api/health` returns 200.
@@ -329,4 +339,5 @@ As Task 2, from `brand-content-studio/docs/DEPLOY.md` ("ECS reference"):
 2. **The budget lives in SSM, not the task definition,** so the off switch needs no commit or release.
 3. **The deploy job is added to each repo's existing CI workflow**, not a separate workflow. That way it runs on `main` (which the `production` environment requires) and only after that run's checks pass.
 4. **The smoke tests reach each app through the load balancer by name** (`curl --connect-to`), so the first deploy can be checked before its DNS record exists.
-5. **No required reviewer on the `production` environment.** Your merge into `main` is already the approval. The design lists a deploy-time click as optional.
+5. **A required reviewer on every `production` environment** (changed 2026-11-22, James; design section 8). Every deploy waits for James's approval click, because a compromised deploy of one app is treated as reaching the shared server. This replaces the earlier call that the merge alone was the approval.
+6. **Scheduled jobs run a pinned revision** (design section 8, 2026-11-22). `deploy.sh` records each job's new revision in SSM, and the schedule takes it only at the next `PortfolioApps` deploy. The cost: a release that changes a job needs that infra deploy (with its revision check) before the job runs the new code.
