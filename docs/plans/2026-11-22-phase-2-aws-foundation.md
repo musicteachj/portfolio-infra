@@ -477,9 +477,11 @@ Every step here changes AWS. For each stack: run `npx cdk diff <Stack> --profile
   - Create the repo's `production` environment, limited to the `main` branch.
   - Turn on secret scanning, push protection, and Dependabot alerts if they're off.
 - [x] **Step 3: Stop (commit, push, PR, each with James's OK).** After James merges, watch the deploy run. The S3 sync and the CloudFront invalidation must pass under the role.
-- [ ] **Step 4: Retire the key** (AWS and GitHub changes, so they need OK):
+- [x] **Step 4: Retire the key** (AWS and GitHub changes, so they need OK):
   - Deactivate the `github-actions-deploy` access key. Wait for one more green deploy, then delete the key and the user.
   - Delete the repo secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+
+  **Result (2026-11-23):** the first deploy under the role (2026-11-23 01:43 UTC) and a second one with the key deactivated (run 45169389842) both passed. The key, the `github-actions-deploy` user (after detaching `AmazonS3FullAccess` and `CloudFrontFullAccess`), and the secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `CLOUDFRONT_DISTRIBUTION_ID` are deleted. The account has no IAM users left. The confirming run needed two re-runs for unrelated flaky e2e tests in `my-portfolio` (`section-nav` keyboard focus, `contact` "outside of the viewport").
 
 ---
 
