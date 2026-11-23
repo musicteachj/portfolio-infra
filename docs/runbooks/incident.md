@@ -62,15 +62,28 @@ workflow"; Phase 3), which James approves in `production`. No fake commit.
 Per the 2026-11-22 decision, treat the shared server, and so every app, as reached: a task
 definition from any deploy role can mount host paths. Contain first:
 
-1. **Approve no pending `production` deployment.** That is the only thing that blocks new OIDC
-   sessions. Stronger: disable the repo's CI workflow (Actions, the workflow, "Disable workflow").
-   Also "Revoke active sessions" on IAM role `<slug>-deploy`: it ends sessions already issued
-   (at most 1 hour old), not new ones.
-2. **Stop what runs:** scale the app to 0 (above); pause the scheduled jobs (`patching.md`, "Pause
+1. **Approve no pending `production` deployment.** That blocks new OIDC sessions only if the
+   attacker is not in your GitHub account (you are the reviewer and `prevent_self_review` is false,
+   so a compromised account can approve its own deployment). Stronger: disable the repo's CI
+   workflow (Actions, the workflow, "Disable workflow"). Also "Revoke active sessions" on IAM role
+   `<slug>-deploy`: it ends sessions already issued (at most 1 hour old), not new ones.
+2. **Block every deploy role on the AWS side, which does not depend on GitHub.** Any deploy role can
+   register task definitions in any family, so apply it to every `<slug>-deploy` role:
+   ```sh
+   for s in opendoor packwright resumeiq folio; do
+     aws iam put-role-policy --role-name "$s-deploy" --policy-name contain \
+       --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":"*","Resource":"*"}]}'
+   done
+   ```
+   An explicit Deny applies immediately, to new and existing sessions. CloudFormation leaves an
+   inline policy it did not create alone, so a later deploy will not remove it by surprise. Remove
+   it only after recovery and with James's OK:
+   `aws iam delete-role-policy --role-name <slug>-deploy --policy-name contain` for each.
+3. **Stop what runs:** scale the app to 0 (above); pause the scheduled jobs (`patching.md`, "Pause
    and resume the scheduled jobs"); list every task with `aws ecs list-tasks --cluster portfolio`
    (stop strays with `aws ecs stop-task --cluster portfolio --task <arn>`); and in a server shell
    `sudo docker ps` for containers ECS does not list.
-3. Then look, revoke, and rotate: `restore.md`, "After a compromised deploy".
+4. Then look, revoke, and rotate: `restore.md`, "After a compromised deploy".
 
 ## AWS bill spike
 

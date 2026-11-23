@@ -132,7 +132,7 @@ set_state DISABLED
 Keep that shell (or `$D`) open; afterwards resume with `set_state ENABLED`. Phase 3 Task 1
 creates the schedules, so this has never run (not yet observed; check
 `aws scheduler list-schedules --group-name portfolio-jobs --query 'Schedules[].[Name,State]'`
-after each use). A job already running finishes; check `aws ecs list-tasks --cluster portfolio`
+after each use). After any `PortfolioApps` deploy while paused, check the schedules' state (`aws scheduler list-schedules --group-name portfolio-jobs`) and re-run the disable step (`set_state DISABLED`) if any came back ENABLED: a moved revision makes CloudFormation update that schedule and write `State: ENABLED`. A job already running finishes; check `aws ecs list-tasks --cluster portfolio`
 shows no `-cleanup` task before you unmount.
 
 ## Planned instance replacement (a new AMI)
@@ -165,7 +165,8 @@ old one still holds the volume (`VolumeInUse`). So the volume comes off first. A
    block from `lib/constructs/server.ts` (temporarily; `test/server.test.ts` fails meanwhile, and
    this state is never committed). `npx cdk diff PortfolioApps` shows the attachment removed and
    `PostgresService` losing its `DependsOn` on it (harmless: it depends on the whole `Server`
-   construct). Stop if anything else changes. Deploy, then check
+   construct). Stop if anything else changes. Run the revision check (Phase 3 plan, Task 1), deploy, check
+   the schedules are still DISABLED ("Pause and resume" above), then check
    `aws ec2 describe-volumes --volume-ids "$VOL" --query 'Volumes[0].State'` gives `available`.
    Do not detach by hand instead: CloudFormation would then delete an attachment that no longer
    exists (not yet observed whether that fails the deploy; check the stack events if it happens).
@@ -175,7 +176,8 @@ old one still holds the volume (`VolumeInUse`). So the volume comes off first. A
    or the `postgres` service shows a replace. Deploy. Whether CloudFormation can create the new
    association while the old one still exists is not yet observed (check step 8; if the deploy
    fails on `ElasticIpAssociation`, stop and work it out with James). **If Deploy 2 fails, scale
-   nothing up:** the volume stays detached and safe.
+   nothing up:** the volume stays detached and safe. Run the revision check (Phase 3 plan, Task 1) before Deploy 2, and check the
+   schedules are still DISABLED after it.
 6. After about 3 minutes (first boot), refresh `ID` (the old instance is gone; rerun the preamble's
    `ID=` line) and confirm the boot **found the existing filesystem and did not format it**:
    ```sh

@@ -56,7 +56,11 @@ detached while in use:
    ```
 5. `npx cdk destroy PortfolioApps`. (Not yet observed: whether the cluster delete succeeds right
    after workflow-made services go inactive; if it fails, check `aws ecs list-services --cluster portfolio`
-   and retry the destroy.)
+   and retry the destroy. A second failure case: `ClusterContainsContainerInstancesException` while
+   the terminated instance's container instance is still registered; check
+   `aws ecs list-container-instances --cluster portfolio`, and if it lingers, run
+   `aws ecs deregister-container-instance --cluster portfolio --container-instance <arn> --force`
+   and retry.)
 6. Check the volume is free: `aws ec2 describe-volumes --volume-ids "$VOL" --query 'Volumes[0].State'`
    gives `available`.
 
@@ -67,7 +71,8 @@ observed; check `aws route53 get-health-check-status --health-check-id <id>` and
 
 ## Rebuild PortfolioApps
 
-1. `npx cdk deploy PortfolioApps --no-rollback`. Use `--no-rollback` on a first create, so a failure
+1. Run the revision check (`docs/plans/2026-11-22-phase-3-deploy-and-go-live.md`, Task 1, Interfaces), then
+   `npx cdk deploy PortfolioApps --no-rollback`. Use `--no-rollback` on a first create, so a failure
    keeps what was built and a second run of the same command retries it. The server boots in about
    3 minutes, and PostgreSQL waits for it (its service has no deployment circuit breaker).
 2. Rerun the preamble's `ID=` line (the instance is new).
@@ -138,7 +143,7 @@ and after a compromise it is the evidence. Only one `pfolio-data` volume is ever
      fail without failing the update (not yet observed; check the stack events).
 4. Point the stack at the new volume (keep `OLD=$VOL` for step 7):
    `OLD=$VOL; aws ssm put-parameter --name /portfolio/infra/data-volume-id --type String --value "$NEW" --overwrite; VOL=$NEW`.
-5. Deploy `PortfolioApps` (with `--no-rollback` if this is a fresh create).
+5. Run the revision check (Phase 3 plan, Task 1), then deploy `PortfolioApps` (with `--no-rollback` if this is a fresh create).
    - **Fresh create:** the first boot finds the filesystem, does not format it, and mounts it.
    - **Running server:** the template does not change (only the resolved parameter does), so
      `cdk diff` may show nothing. Review the change set instead:

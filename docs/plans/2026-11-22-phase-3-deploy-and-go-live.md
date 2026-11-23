@@ -62,11 +62,12 @@
 
 **`deploy/deploy.sh <image>`**, under `set -euo pipefail` (never `set -x`):
 1. Renders each `deploy/ecs/*.json` with `jq` (no `envsubst`, so nothing else expands).
-2. Registers every task definition, and keeps the new `web` revision ARN. For each scheduled job (`cleanup.json`), it writes the new revision number to the String parameter `/portfolio/<slug>/<job>-revision` (`aws ssm put-parameter --overwrite`). The schedule reads it at the next `PortfolioApps` deploy (Task 1), never on its own.
+2. Registers every task definition, and keeps the new `web` revision ARN. It also keeps the new revision number of each scheduled job (`cleanup.json`) for step 7. The schedule reads its parameter at the next `PortfolioApps` deploy (Task 1), never on its own.
 3. If `setup.json` exists: runs it with `aws ecs run-task --cluster portfolio --launch-type EC2`, then `aws ecs wait tasks-stopped`. If any container's `exitCode` isn't `0`, it prints the last 50 log lines and exits 1 **before the service is touched**.
 4. If `describe-services` finds `<slug>` `ACTIVE`: runs `update-service --task-definition <web arn>`. Otherwise it creates the service from `service.json`.
 5. Runs `aws ecs wait services-stable --cluster portfolio --services <slug>`.
 6. Runs `deploy/smoke.sh`.
+7. Only after `smoke.sh` passes, writes each job's revision number to the String parameter `/portfolio/<slug>/<job>-revision` (`aws ssm put-parameter --overwrite`), so a failed release never leaves its revision for the next infra deploy to schedule.
 
 **`deploy/smoke.sh`:** every request uses `curl --connect-to <host>:443:${ALB_DNS_NAME}:443 https://<host>/...`. That works before and after the DNS record exists. Each app's three checks come from its notes. Any failure exits 1.
 
@@ -124,7 +125,7 @@
 - Produces: `class JobSchedule extends Construct` with props `{ app: AppSpec; job: string; cluster: ecs.ICluster; executionRole: iam.IRole; taskRole: iam.IRole; group: scheduler.CfnScheduleGroup }`. It schedules `rate(1 hour)`, runs task definition `arn:aws:ecs:us-east-1:<account>:task-definition/<slug>-<job>:<revision>`, `LaunchType: EC2`, `Group: 'scheduled'`, `State: 'ENABLED'`. **The revision is pinned, never the bare family** (design section 8, 2026-11-22): it comes from the String parameter `/portfolio/<slug>/<job>-revision` (`ssm.StringParameter.valueForStringParameter`), which `deploy.sh` writes. CloudFormation resolves it at each `PortfolioApps` deploy, so a revision registered later (even by a compromised deploy role, since `RegisterTaskDefinition` is `*`) runs only after James's next infra deploy. A role for the schedule may run only that family and pass only that app's two roles.
 - **A schedule exists only for apps with `live: true`.** The parameter exists by then (the app's first deploy wrote it), and a missing parameter would fail the whole `PortfolioApps` deploy.
 - `AppSlot`'s deploy role gains `ssm:PutParameter` on `arn:aws:ssm:<region>:<account>:parameter/portfolio/<slug>/*-revision` only.
-- **Before each `PortfolioApps` deploy that moves a revision:** read `/portfolio/<slug>/<job>-revision` and check `aws ecs describe-task-definition --task-definition <slug>-<job>:<revision> --query 'taskDefinition.containerDefinitions[].image'` names the image tag of the `main` commit James approved. `cdk diff` does not show a changed parameter value.
+- **Revision check, before every `PortfolioApps` deploy** (not only ones you expect to move a revision: each deploy picks up whatever is in `/portfolio/<slug>/*-revision` at that moment, and a moved revision makes CloudFormation update that schedule and write `State: ENABLED`, undoing a paused schedule): read `/portfolio/<slug>/<job>-revision` and check `aws ecs describe-task-definition --task-definition <slug>-<job>:<revision> --query 'taskDefinition.containerDefinitions[].image'` names the image tag of the `main` commit James approved. `cdk diff` does not show a changed parameter value.
 
 - [ ] **Step 1: Write the failing tests:**
   - `'runs each live app's cleanup hourly on the cluster'`: with `opendoor` live, an `AWS::Scheduler::Schedule` in group `portfolio-jobs`, `ScheduleExpression: 'rate(1 hour)'`, target ECS parameters with `TaskDefinitionArn` built from `task-definition/opendoor-cleanup:` and the `/portfolio/opendoor/cleanup-revision` parameter, `LaunchType: 'EC2'`, `Group: 'scheduled'`.
