@@ -172,10 +172,25 @@ describe('AppSlot', () => {
     expect(trust.Condition).toEqual({
       StringEquals: {
         'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-        'token.actions.githubusercontent.com:sub': 'repo:musicteachj/packwright:environment:production',
+        'token.actions.githubusercontent.com:sub': 'repo:musicteachj@25810138/packwright@1341196483:environment:production',
       },
     })
     expect(role('packwright-deploy').MaxSessionDuration).toBe(3600)
+  })
+
+  it('trusts each app only through its own immutable subject, never the name-based form', () => {
+    const expected: Record<string, string> = {
+      opendoor: 'repo:musicteachj@25810138/open-door@1396637807:environment:production',
+      packwright: 'repo:musicteachj@25810138/packwright@1341196483:environment:production',
+      resumeiq: 'repo:musicteachj@25810138/smart-resume-builder@1107835365:environment:production',
+      folio: 'repo:musicteachj@25810138/brand-content-studio@1277403684:environment:production',
+    }
+    expect(APPS.map((a) => a.slug).sort()).toEqual(Object.keys(expected).sort())
+    for (const [slug, sub] of Object.entries(expected)) {
+      const cond = role(`${slug}-deploy`).AssumeRolePolicyDocument.Statement[0].Condition
+      expect(cond.StringEquals['token.actions.githubusercontent.com:sub']).toBe(sub)
+      expect(JSON.stringify(cond)).not.toContain('repo:musicteachj/')
+    }
   })
 
   it("touches nothing of another app's", () => {

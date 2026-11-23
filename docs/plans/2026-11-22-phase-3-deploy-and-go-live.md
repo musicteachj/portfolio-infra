@@ -187,10 +187,10 @@
 
 ### Task 3: Packwright goes live
 
-- [ ] **Step 1 (James): Secrets.** In Parameter Store, create these under `/portfolio/packwright/`, following `docs/secrets.md`:
+- [x] **Step 1 (James): Secrets.** In Parameter Store, create these under `/portfolio/packwright/`, following `docs/secrets.md`: (2026-11-23: all six present, checked by name, type and shape without printing values; Atlas user `packwright` on `barcodeCluster`, network access `52.207.122.198/32`; Turnstile widget `portfolio apps` for the four hosts.)
   - SecureStrings: `MONGODB_URI` (Atlas, naming database `packwright`), `ANTHROPIC_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `AUDIT_IP_HASH_KEY` (`openssl rand -hex 32`).
   - A String: `AI_MONTHLY_BUDGET_USD` = `0`.
-- [ ] **Step 2: Repo settings** (Claude, with OK): the three variables and the `production` environment (required reviewer James, `prevent_self_review` false, branch `main` only), **before Step 3's merge to `main`**. Read the environment back to confirm the reviewer.
+- [x] **Step 2: Repo settings** (Claude, with OK): the three variables and the `production` environment (required reviewer James, `prevent_self_review` false, branch `main` only), **before Step 3's merge to `main`**. Read the environment back to confirm the reviewer. (2026-11-23: done and read back: reviewer musicteachj, `prevent_self_review` false, branch policy `main`. `/portfolio/packwright/AI_MONTHLY_BUDGET_USD` created as String `0`.)
 - [ ] **Step 3: Release** (OK): after Task 2's PR merges, fast-forward `main` to `dev` (`git push origin dev:main`, with no merge commit). The deploy job runs. Watch it to green.
 - [ ] **Step 4: First checks at budget 0:**
   - The startup log line says `(production)`.

@@ -10,6 +10,16 @@ describe('apps', () => {
     expect(new Set(APPS.map((a) => a.listenerPriority)).size).toBe(APPS.length)
   })
 
+  it('gives every app a positive integer repoId, unique across apps', () => {
+    for (const a of APPS) {
+      expect(Number.isInteger(a.repoId)).toBe(true)
+      expect(a.repoId).toBeGreaterThan(0)
+    }
+    expect(new Set(APPS.map((a) => a.repoId)).size).toBe(APPS.length)
+    expect(Number.isInteger(CONFIG.githubOwnerId)).toBe(true)
+    expect(CONFIG.githubOwnerId).toBeGreaterThan(0)
+  })
+
   it('starts with no app live', () => {
     expect(APPS.every((a) => !a.live)).toBe(true)
   })
