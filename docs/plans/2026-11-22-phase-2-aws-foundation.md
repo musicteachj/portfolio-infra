@@ -235,18 +235,19 @@ Claude runs every command it can, each AWS change after James's OK. James does t
 - Produces: `export function bootScript(opts: { clusterName: string; dataVolumeId: string; region: string }): string[]`. Each element is one shell line, run as root under `set -euo pipefail`. `dataVolumeId` may be a CDK token, so the script uses it only inside strings.
 
 What the script does, in order:
-1. Writes `ECS_CLUSTER=<clusterName>`, `ECS_ENABLE_TASK_IAM_ROLE=true`, `ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true`, `ECS_CONTAINER_STOP_TIMEOUT=120s` to `/etc/ecs/ecs.config`.
-2. Waits up to 300 s for `/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_<volume id without the dash>` (the attachment can lag the instance).
-3. **Formats only an empty device:** `blkid <dev> || mkfs.xfs -L pfolio-data <dev>`.
-4. Adds `LABEL=pfolio-data /data xfs defaults,nofail 0 2` to `/etc/fstab` once (guarded by `grep -q`), then `mount -a`.
-5. Creates `/data/postgres` (owner `999:999`, mode `700`), and `/data/folio/storage` and `/data/folio/chroma` (owner `10001:10001`).
-6. Creates a 2 GiB `/swapfile` once (mode `600`, `mkswap`, `swapon`, an fstab line).
-7. Installs a systemd unit `block-imds-from-containers.service` (`After=docker.service`, `WantedBy=multi-user.target`). It runs `iptables -C DOCKER-USER -i docker+ -d 169.254.169.254/32 -j DROP || iptables -I DOCKER-USER 1 -i docker+ -d 169.254.169.254/32 -j DROP`. It's enabled and started. The ECS credential address `169.254.170.2` is left alone.
-8. Installs `amazon-cloudwatch-agent` with `dnf` and writes its config: `mem_used_percent`, plus `disk_used_percent` for the paths `/` and `/data`, every 60 s, with `append_dimensions` `InstanceId` and `drop_device: true`. Then starts it.
+1. Writes `ECS_CLUSTER=<clusterName>`, `ECS_ENABLE_TASK_IAM_ROLE=true`, `ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true`, `ECS_CONTAINER_STOP_TIMEOUT=120s`, `ECS_DISABLE_PRIVILEGED=true` (no task may run privileged, even one a deploy role registers) to `/etc/ecs/ecs.config`, written whole so a re-run never duplicates lines.
+2. Installs the systemd unit `block-imds-from-containers.service` (`Before=ecs.service`, `After=docker.service`, `Requires=docker.service`, `WantedBy=multi-user.target`), before anything that can fail. It runs two guarded rules (`iptables -C ... || iptables -I ...`): a `DOCKER-USER` rule dropping `-i docker+ -d 169.254.169.254/32`, and an `OUTPUT` rule dropping `-d 169.254.169.254/32 -m owner --uid-owner 999` (host-network containers such as PostgreSQL bypass `DOCKER-USER`, and their postgres user is host uid 999). It's enabled with `--now --no-block`. The ECS credential address `169.254.170.2` is left alone.
+3. Installs the per-boot script `/usr/local/sbin/portfolio-data-mounted-attribute` and the unit `portfolio-data-mounted-attribute.service` (`After=local-fs.target data.mount`, `Before=ecs.service`). The script waits up to 60 s for `/data` to be a mount point, then rewrites the one `ECS_INSTANCE_ATTRIBUTES` line in `ecs.config` to `{"data-mounted":"true"}` or `"false"`. The unit is enabled without `--now`; the first boot runs the script directly in step 7.
+4. Waits up to 300 s for `/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_<volume id without the dash>` (the attachment can lag the instance). If it never appears, it logs an error and skips steps 5 and 6.
+5. **Formats only an empty device:** `blkid -p <dev>` exit 0 means a filesystem exists, and only exit 2 (no signature) runs `mkfs.xfs -L pfolio-data <dev>` and `udevadm settle`. Any other exit code logs an error and skips the format, the mount, and the folders.
+6. When the device is usable: adds `LABEL=pfolio-data /data xfs defaults,nofail 0 2` to `/etc/fstab` once (guarded by `grep -q`), runs `mkdir -p /data`, then `mountpoint -q /data || mount /data || true` (`mount /data`, not `mount -a`). Only if `/data` is then a mount point does it create `/data/postgres` (owner `999:999`, mode `700`), and `/data/folio/storage` and `/data/folio/chroma` (owner `10001:10001`); otherwise it logs an error.
+7. Runs the attribute script now (the data folders exist by this point), then `systemctl try-restart ecs --no-block` in case the ECS agent is already running.
+8. Creates a 2 GiB `/swapfile` once (`dd if=/dev/zero ... bs=1M count=2048`, mode `600`, `mkswap`), runs `swapon` unless it's already on, and adds an fstab line once.
+9. Installs `amazon-cloudwatch-agent` with `dnf` and writes its config: `run_as_user: root` (a package-created host user could hold uid 999, which the IMDS `OUTPUT` rule drops, and the agent needs IMDS), `mem_used_percent`, plus `disk_used_percent` for the paths `/` and `/data`, every 60 s, with `append_dimensions` `InstanceId` and `drop_device: true`. Then starts it with `amazon-cloudwatch-agent-ctl -a fetch-config`.
 
 - [x] **Step 1: Write the failing tests:**
   - `'joins the cluster with task roles on'`: contains `ECS_CLUSTER=portfolio` and `ECS_ENABLE_TASK_IAM_ROLE=true`.
-  - `'never formats a volume that already has a filesystem'`: the `mkfs.xfs` line also contains `blkid` and `||`, and no line runs `mkfs` unguarded.
+  - `'never formats a volume that already has a filesystem'`: the script captures `rc=0; blkid -p ... || rc=$?`, runs `mkfs.xfs` only under `if [ "$rc" -eq 2 ]`, and no line runs `mkfs` unguarded (or with `-f`).
   - `'mounts /data by label with nofail'`: contains `LABEL=pfolio-data /data xfs defaults,nofail`.
   - `'adds the fstab and swap lines only once'`: both appends are guarded by `grep -q`.
   - `'gives the stateful apps their own folders'`: contains `chown 999:999 /data/postgres` and `chown -R 10001:10001 /data/folio`.

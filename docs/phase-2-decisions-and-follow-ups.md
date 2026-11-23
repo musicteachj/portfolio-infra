@@ -36,7 +36,7 @@ Phase 2 was built task by task with a review after each task (2026-11-22 and 202
 
 ## Open follow-ups
 
-**Before Phase 3 starts (runbooks and Phase 3 plan):**
+**Before Phase 3 starts (done 2026-11-23):**
 - Re-check that paused schedules stay `DISABLED` after any `PortfolioApps` deploy, and add the plan's revision check to each runbook deploy step.
 - After each app release, run the revision check and a `PortfolioApps` deploy, so a schedule never points at an image that has aged out of ECR (keep 5).
 - After a rebuild, expect "job failed to start" emails until each app's workflow pushes an image again.

@@ -69,6 +69,8 @@
 6. Runs `deploy/smoke.sh`.
 7. Only after `smoke.sh` passes, writes each job's revision number to the String parameter `/portfolio/<slug>/<job>-revision` (`aws ssm put-parameter --overwrite`), so a failed release never leaves its revision for the next infra deploy to schedule.
 
+**After each app release,** run the revision check (Task 1, Interfaces) and a `PortfolioApps` deploy, so a schedule never points at an image that has aged out of ECR (each repository keeps 5 images). If the schedules are paused, check their state after the deploy (`patching.md`, "Pause and resume the scheduled jobs").
+
 **`deploy/smoke.sh`:** every request uses `curl --connect-to <host>:443:${ALB_DNS_NAME}:443 https://<host>/...`. That works before and after the DNS record exists. Each app's three checks come from its notes. Any failure exits 1.
 
 **The workflow:** a `deploy` job added at the end of the repo's existing CI workflow.
@@ -236,8 +238,17 @@ As Task 2, with these values, all from `open-door/docs/DEPLOY.md` ("The task def
 - [ ] **Step 1 (James): Secrets** under `/portfolio/opendoor/`, per its notes. The database passwords come from `openssl rand -hex 32` (no `/` or `+` inside a URL), and the keyring is one line `1:<openssl rand -base64 32>`. Set `AI_MONTHLY_BUDGET_USD` = `0`.
 - [ ] **Step 2: The database** (OK). Use a Session Manager shell on the server and the postgres container. Follow `open-door/docs/DEPLOY.md` "The database on the shared server" exactly:
   - `SET log_statement = 'none'; SET log_min_error_statement = 'panic';`
-  - then `scripts/image/postgres-open-door.sql`, with `OD_OWNER_PASSWORD` set from the same SSM value, never echoed.
-  - **The password's only path** (the server's role is denied `/portfolio/*`, and Run Command is not used: SSM documents do not support `SecureString` references, and a value passed in would stay in the command's stored parameters). On the laptop, copy the owner's password out of its URL: `aws ssm get-parameter --with-decryption --name /portfolio/opendoor/MIGRATION_DATABASE_URL --query Parameter.Value --output text | sed -E 's#^[^:]+://[^:]+:([^@]+)@.*#\1#' | tr -d '\n' | pbcopy`. In the Session Manager shell: `sudo -i` (so the variable reaches `docker`), `read -rs OD_OWNER_PASSWORD && export OD_OWNER_PASSWORD` (paste; nothing echoes), then `PG=$(docker ps --filter label=com.amazonaws.ecs.task-definition-family=postgres --format '{{.Names}}')` and `docker exec -i -e OD_OWNER_PASSWORD "$PG" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 172.17.0.1 -U postgres -d postgres'` with the two `SET` lines and the script on stdin. Then `unset OD_OWNER_PASSWORD`, `exit`, and clear the laptop's clipboard (`pbcopy </dev/null`).
+  - then `scripts/image/postgres-open-door.sql`, with `OD_OWNER_PASSWORD` set from the same SSM value, never echoed. The script holds no secret, so it reaches the server by pasting it through a heredoc into `docker exec -i <container> psql ... -v ON_ERROR_STOP=1` (see the command below).
+  - **The password's only path** (the server's role is denied `/portfolio/*`, and Run Command is not used: SSM documents do not support `SecureString` references, and a value passed in would stay in the command's stored parameters). On the laptop, copy the owner's password out of its URL: `aws ssm get-parameter --with-decryption --name /portfolio/opendoor/MIGRATION_DATABASE_URL --query Parameter.Value --output text | sed -E 's#^[^:]+://[^:]+:([^@]+)@.*#\1#' | tr -d '\n' | pbcopy`. In the Session Manager shell: `sudo -i` (so the variable reaches `docker`), `read -rs OD_OWNER_PASSWORD && export OD_OWNER_PASSWORD` (paste; nothing echoes), then `PG=$(docker ps --filter label=com.amazonaws.ecs.task-definition-family=postgres --format '{{.Names}}')` and `docker exec -i -e OD_OWNER_PASSWORD "$PG" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 172.17.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1'` with the two `SET` lines and the script on stdin, through a heredoc whose delimiter is **quoted** (`<<'SQL'`), so the shell never expands a backtick or `$` in the SQL (the script already has a backtick pair, and a later `DO $$ ... $$` block would be rewritten silently; psql's own `:'od_owner_password'` and `\getenv` still work, because psql substitutes them, not the shell). The full shape:
+
+    ```sh
+    docker exec -i -e OD_OWNER_PASSWORD "$PG" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 172.17.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1' <<'SQL'
+    SET log_statement = 'none'; SET log_min_error_statement = 'panic';
+    <the script, pasted>
+    SQL
+    ```
+
+    Then `unset OD_OWNER_PASSWORD`, `exit`, and clear the laptop's clipboard (`pbcopy </dev/null`).
   - **The superuser** logs in with `PGPASSWORD="$POSTGRES_PASSWORD"` inside the postgres container (psql does not read `POSTGRES_PASSWORD` itself).
 - [ ] **Step 3:** Repo settings, as Task 3 Step 2.
 - [ ] **Step 4: Release.** **At quiet hours (US evening or later; PLAN.md note):** the release PR into `main` with the eval waiver, merged by James. The deploy job runs, including the setup task.
@@ -281,7 +292,7 @@ As Task 2, from `smart-resume-builder/docs/DEPLOYMENT.md`:
 ### Task 7: Resume IQ goes live
 
 - [ ] **Step 1 (James): Secrets** under `/portfolio/resumeiq/`. Set `AI_MONTHLY_BUDGET_USD` = `0`.
-- [ ] **Step 2: Database** (OK). Run the three statements from `docker/postgres-init/01-resumeiq-role.sql` as the superuser, under `SET log_statement = 'none'; SET log_min_error_statement = 'panic';`, with the local password replaced by `PASSWORD :'rq_password'` after `\getenv rq_password RQ_PASSWORD`. The password takes the same only path as Open Door's (Task 5 Step 2): copied on the laptop out of `/portfolio/resumeiq/DATABASE_URL`, pasted into `read -rs RQ_PASSWORD` in a root Session Manager shell, passed with `docker exec -e RQ_PASSWORD`, and the superuser logs in with `PGPASSWORD="$POSTGRES_PASSWORD"`.
+- [ ] **Step 2: Database** (OK). Run the three statements from `docker/postgres-init/01-resumeiq-role.sql` as the superuser, under `SET log_statement = 'none'; SET log_min_error_statement = 'panic';`, with the local password replaced by `PASSWORD :'rq_password'` after `\getenv rq_password RQ_PASSWORD`. The password takes the same only path as Open Door's (Task 5 Step 2): copied on the laptop out of `/portfolio/resumeiq/DATABASE_URL`, pasted into `read -rs RQ_PASSWORD` in a root Session Manager shell, passed with `docker exec -i -e RQ_PASSWORD`, and the superuser logs in with `PGPASSWORD="$POSTGRES_PASSWORD"`. Run `psql` with `-v ON_ERROR_STOP=1`, so a failed statement stops the script, and feed it through the same quoted heredoc (`<<'SQL'`) shape as Task 5 Step 2, with `-e RQ_PASSWORD` in place of `-e OD_OWNER_PASSWORD`.
 - [ ] **Step 3:** Repo settings.
 - [ ] **Step 4:** Release into `main` (OK). The deploy runs the migrate task.
 - [ ] **Step 5:** Go-live checks 1 to 11.
