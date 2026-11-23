@@ -470,7 +470,7 @@ On a busy day, most visitors will see the free path once the day's allowance is 
     - update the app's own service;
     - pass the app's own two roles.
 
-  So no repo can read another app's secrets.
+  So no repo can read another app's secrets (at the IAM and SSM layer only; see the 2026-11-22 entry in section 8).
 - **Scheduled jobs:** EventBridge Scheduler runs these as ECS tasks on the instance (each with its own task definition), hourly: Open Door cleanup, Resume IQ guest cleanup plus `flushexpiredtokens`, and Folio session cleanup. Packwright's labels expire through a MongoDB TTL index.
 - **Images:** one ECR repository per app (keep the last 5), built for amd64.
 - **Deploys:** each app repo gets a workflow that runs on a push to `main`, after CI passes. It:
@@ -645,7 +645,7 @@ This section was added 2026-11-19 at James's request. It collects what the desig
      - Default `permissions: contents: read`, with `id-token: write` only on the deploy job.
      - Pin third-party actions (including `aws-actions/*`) to commit SHAs.
      - Deploy jobs run in a GitHub `production` environment limited to `main`, and each OIDC role trusts only that environment.
-     - Optional: require James's approval on that environment, so every deploy waits for his click.
+     - Required (James, 2026-11-22): James's approval on that environment, so every deploy waits for his click.
 4. **Staying patched through the search:**
    - ECR scan-on-push (basic, free).
    - Weekly scheduled dependency audits in every repo (Open Door already runs one on Mondays).
@@ -720,6 +720,7 @@ This section was added 2026-11-19 at James's request. It collects what the desig
 - **Packwright's test keys in production** (James, 2026-11-19): production refuses Cloudflare's test keys unless every `TURNSTILE_HOSTNAMES` entry is `localhost` or `127.0.0.1`. The local production-like container (`NODE_ENV=production`, test keys) still starts, and no deployed hostname can use them. This narrows 5.3's "production refuses the test keys".
 - **Packwright's visitor key is a keyed hash** (James, 2026-11-19): HMAC-SHA256 under a new `AUDIT_IP_HASH_KEY` (at least 32 characters, required in public mode), like Open Door's `SANDBOX_IP_HASH_KEY`. A plain SHA-256 of an IPv4 address can be reversed in minutes. The real value goes in SSM at deploy.
 - **Resume IQ's test keys in production** (James, 2026-11-20): the same rule as Packwright's. With `DEBUG` off, production settings refuse Cloudflare's test keys unless every `ALLOWED_HOSTS` entry is `localhost` or `127.0.0.1`. The CI Docker job and the local production-like Compose run still start with the always-pass keys, and no deployed hostname can use them. This narrows 5.3's "production refuses the test keys" for Resume IQ.
+- **A compromised deploy is treated as reaching the shared server** (James, 2026-11-22): each app's deploy role can register its own task definitions (the ECS API has no resource-level control for that), and on the one shared server a task definition can mount host paths, so a compromise of one repo's production deploy is treated as able to reach the server and so the other apps. This narrows 5.5's "So no repo can read another app's secrets" to the IAM and SSM layer only. Accepted, with these guards: every repo's GitHub `production` environment requires James's approval before any deploy runs (5.10's optional item 3 becomes required); privileged containers are refused twice (the ECS agent setting `ECS_DISABLE_PRIVILEGED=true` and an IAM deny on registering privileged task definitions); each deploy role can point its service only at its own task-definition families; scheduled jobs run a pinned task-definition revision, never "latest". The same acceptance covers a deploy role pointing its own service at another app's target group (ECS has no condition key for target groups), so a compromised deploy could also serve traffic on another app's hostname. Moving task definitions into CDK was considered and set aside, because it would rewrite the Phase 3 deploy flow.
 
 ## 9. What the full review changed (v1 to v2)
 

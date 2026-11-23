@@ -57,7 +57,7 @@ portfolio-infra/
   lib/long-lived-stack.ts
   lib/apps-stack.ts
   lib/constructs/user-data.ts      the server's boot script, as a pure function
-  lib/constructs/server.ts         instance, launch template, EIP, volume attachment, instance alarms
+  lib/constructs/server.ts         instance (metadata options on the instance), EIP, volume attachment, instance alarms
   lib/constructs/postgres.ts       PostgreSQL task definition and service
   lib/constructs/edge.ts           ALB, listeners, access logs
   lib/constructs/waf.ts            web ACL and its three rules
@@ -156,8 +156,8 @@ A stack reads another's value with `ssm.StringParameter.valueForStringParameter(
 - [x] **Step 3:** Run `npm test`. Expected: FAIL (no modules).
 - [x] **Step 4:** Write `lib/apps.ts`, `lib/config.ts` (with the three `<filled in Task 2>` placeholders as empty strings and a comment saying so), and `lib/shared-params.ts`.
 - [x] **Step 5:** Run `npm test && npm run typecheck`. Expected: PASS.
-- [ ] **Step 6: Stop (first commit).** `portfolio-infra` has never been committed. Show `git status` and the proposed message, `chore: start the portfolio infrastructure repo`, which includes `PLAN.md`, `docs/`, and this project. Wait for James's OK, then `git init -b main`, add, and commit.
-- [ ] **Step 7: Stop (GitHub).** Propose `gh repo create musicteachj/portfolio-infra --private --source . --push`. Wait for James's OK before running it, and turn on secret scanning and push protection afterwards with his OK.
+- [x] **Step 6: Stop (first commit).** `portfolio-infra` has never been committed. Show `git status` and the proposed message, `chore: start the portfolio infrastructure repo`, which includes `PLAN.md`, `docs/`, and this project. Wait for James's OK, then `git init -b main`, add, and commit.
+- [x] **Step 7: Stop (GitHub).** Propose `gh repo create musicteachj/portfolio-infra --private --source . --push`. Wait for James's OK before running it, and turn on secret scanning and push protection afterwards with his OK. Done 2026-11-22: repo created private and pushed. Secret scanning and push protection are not offered for a private repo on a personal account (the API returns no `security_and_analysis`), so that part is skipped.
 
 ---
 
@@ -165,18 +165,18 @@ A stack reads another's value with `ssm.StringParameter.valueForStringParameter(
 
 Claude runs every command it can, each AWS change after James's OK. James does the console steps marked **(James)** and the browser sign-ins.
 
-- [ ] **Step 1 (James): An admin identity that isn't root.** In the console, enable **IAM Identity Center**. It creates an organization with this account as its management account, at no cost. Create a user for James with MFA required, and give it the `AdministratorAccess` permission set on this account. From here on, James signs in through the access portal, not as root.
-- [ ] **Step 2: Tools.** Claude installs AWS CLI v2 (`brew install awscli` if Homebrew is present, otherwise the macOS `.pkg` from AWS), with James's OK. James runs `aws configure sso` (it opens a browser sign-in) with profile name `portfolio`, region `us-east-1`. Check with `aws sts get-caller-identity --profile portfolio`, which should name the Identity Center role, not root.
-- [ ] **Step 3: Facts for `lib/config.ts`.** These are read-only:
+- [x] **Step 1 (James): An admin identity that isn't root.** In the console, enable **IAM Identity Center**. It creates an organization with this account as its management account, at no cost. Create a user for James with MFA required, and give it the `AdministratorAccess` permission set on this account. From here on, James signs in through the access portal, not as root.
+- [x] **Step 2: Tools.** Claude installs AWS CLI v2 (`brew install awscli` if Homebrew is present, otherwise the macOS `.pkg` from AWS), with James's OK. James runs `aws configure sso` (it opens a browser sign-in) with profile name `portfolio`, region `us-east-1`. Check with `aws sts get-caller-identity --profile portfolio`, which should name the Identity Center role, not root.
+- [x] **Step 3: Facts for `lib/config.ts`.** These are read-only:
   - `aws ssm get-parameter --name /aws/service/ecs/optimized-ami/amazon-linux-2023/recommended/image_id --query Parameter.Value --output text` gives `amiId`.
   - `aws route53 list-hosted-zones-by-name --dns-name jameslittlefield.net --query 'HostedZones[0].Id'` gives `hostedZoneId` (without the `/hostedzone/` prefix).
   - `aws ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=t3a.medium --query 'InstanceTypeOfferings[].Location'` must include `us-east-1a` and `us-east-1b`. If it doesn't, pick two listed zones.
   - The portfolio's CloudFront distribution ID, from the console or `aws cloudfront list-distributions --query "DistributionList.Items[?contains(Aliases.Items, 'jameslittlefield.net')].Id"`. It goes in `portfolioDistributionId`.
 
   Fill them in, run `npm test`, and **stop for a commit** (`chore: pin the AMI, zone, and distribution`).
-- [ ] **Step 4: EBS encryption by default** (an AWS change, so it needs OK): `aws ec2 enable-ebs-encryption-by-default --profile portfolio`. The CDK volumes are also encrypted explicitly, so this covers anything created outside CDK.
-- [ ] **Step 5: CDK bootstrap** (an AWS change, so it needs OK): `npx cdk bootstrap aws://<account>/us-east-1 --profile portfolio`.
-- [ ] **Step 6 (James): The PostgreSQL superuser password:** James creates the SecureString `/portfolio/postgres/superuser-password` from `openssl rand -base64 32` in the console's Parameter Store page. The value never appears in chat.
+- [x] **Step 4: EBS encryption by default** (an AWS change, so it needs OK): `aws ec2 enable-ebs-encryption-by-default --profile portfolio`. The CDK volumes are also encrypted explicitly, so this covers anything created outside CDK.
+- [x] **Step 5: CDK bootstrap** (an AWS change, so it needs OK): `npx cdk bootstrap aws://<account>/us-east-1 --profile portfolio`.
+- [x] **Step 6 (James): The PostgreSQL superuser password:** James creates the SecureString `/portfolio/postgres/superuser-password` from `openssl rand -base64 32` in the console's Parameter Store page. The value never appears in chat.
 
 ---
 
@@ -189,7 +189,7 @@ Claude runs every command it can, each AWS change after James's OK. James does t
 **Interfaces:**
 - Produces: `class BaselineStack extends Stack` with props `{ alertEmail: string | undefined }`. Synth throws `'ALERT_EMAIL is required'` when it's missing. Writes `PARAM.alertsTopicArn`. Exposes `githubOidcProvider: iam.OpenIdConnectProvider` (only for its own portfolio role; the Apps stack imports the provider by ARN, `arn:aws:iam::<account>:oidc-provider/token.actions.githubusercontent.com`).
 
-- [ ] **Step 1: Write the failing tests** (`alertEmail: 'test@example.com'`, account `111111111111`):
+- [x] **Step 1: Write the failing tests** (`alertEmail: 'test@example.com'`, account `111111111111`):
   - `'emails alerts from one topic'`: one `AWS::SNS::Topic` named `portfolio-alerts`, one email subscription, and an `AWS::SSM::Parameter` named `/portfolio/infra/alerts-topic-arn`.
   - `'refuses to synth without an alert address'`: `alertEmail: undefined` throws `/ALERT_EMAIL is required/`.
   - `'records every management event to a private bucket kept 90 days'`: one `AWS::CloudTrail::Trail` with `IsMultiRegionTrail: true`, `IncludeGlobalServiceEvents: true`, `EnableLogFileValidation: true`; its bucket has all four Block Public Access settings true, encryption on, and a lifecycle rule expiring objects after 90 days.
@@ -197,10 +197,10 @@ Claude runs every command it can, each AWS change after James's OK. James does t
   - `'watches for cost anomalies and the monthly forecast'`: an `AWS::CE::AnomalyMonitor` (`MonitorType: 'DIMENSIONAL'`, `MonitorDimension: 'SERVICE'`); an `AWS::CE::AnomalySubscription` with `Frequency: 'DAILY'`, an email subscriber, and a threshold expression on `ANOMALY_TOTAL_IMPACT_ABSOLUTE` at 5; an `AWS::Budgets::Budget` with `BudgetLimit.Amount: 95`, `TimeUnit: 'MONTHLY'`, `BudgetType: 'COST'`, and notifications for `FORECASTED` and `ACTUAL` above 100%.
   - `'trusts GitHub for the portfolio site, and only its production environment on main'`: one `AWS::IAM::OIDCProvider` for `https://token.actions.githubusercontent.com` with client ID `sts.amazonaws.com`. A role named `portfolio-site-deploy` whose trust has `token.actions.githubusercontent.com:aud` = `sts.amazonaws.com` and `token.actions.githubusercontent.com:sub` = `repo:musicteachj/portfolio:environment:production` (`StringEquals`, no wildcard).
   - `'lets the portfolio role touch only its bucket and its distribution'`: the role's policy allows `s3:ListBucket` on `arn:aws:s3:::jameslittlefield.net`; `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on `arn:aws:s3:::jameslittlefield.net/*`; `cloudfront:CreateInvalidation` and `cloudfront:GetInvalidation` on `arn:aws:cloudfront::111111111111:distribution/<CONFIG.portfolioDistributionId>`; and nothing on `*`.
-- [ ] **Step 2:** Run `npx vitest run test/baseline-stack.test.ts`. Expected: FAIL.
-- [ ] **Step 3:** Implement `BaselineStack`. Before writing the S3 actions, read `my-portfolio/scripts/deploy-s3.mjs` and match them to what it calls. If it needs another S3 action, add it to both the test and the policy, on the bucket only.
-- [ ] **Step 4:** Run the tests and `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the account baseline stack`.
+- [x] **Step 2:** Run `npx vitest run test/baseline-stack.test.ts`. Expected: FAIL.
+- [x] **Step 3:** Implement `BaselineStack`. Before writing the S3 actions, read `my-portfolio/scripts/deploy-s3.mjs` and match them to what it calls. If it needs another S3 action, add it to both the test and the policy, on the bucket only.
+- [x] **Step 4:** Run the tests and `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
+- [x] **Step 5: Stop (commit):** `feat: the account baseline stack`.
 
 ---
 
@@ -213,16 +213,16 @@ Claude runs every command it can, each AWS change after James's OK. James does t
 **Interfaces:**
 - Produces: `class LongLivedStack extends Stack`. Writes `PARAM.certificateArn` and `PARAM.dataVolumeId`. The fallback site (Task 10) and failover records (Task 10) are added to this stack later.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'issues the wildcard certificate by DNS'`: `AWS::CertificateManager::Certificate` with `DomainName: '*.jameslittlefield.net'`, `ValidationMethod: 'DNS'`, and the hosted zone from `CONFIG.hostedZoneId`.
   - `'keeps the data volume through anything'`: one `AWS::EC2::Volume` with `Size: 20`, `VolumeType: 'gp3'`, `Encrypted: true`, `AvailabilityZone: CONFIG.primaryAz`, `DeletionPolicy` and `UpdateReplacePolicy` both `Retain`, and the tag `portfolio:data` = `true`.
   - `'snapshots the data volume daily and keeps 7'`: `AWS::DLM::LifecyclePolicy`, `State: 'ENABLED'`, targeting the tag `portfolio:data=true`, one schedule with `Interval: 24`, `IntervalUnit: 'HOURS'`, `RetainRule.Count: 7`.
   - `'publishes the certificate and the volume for the other stacks'`: SSM parameters named `PARAM.certificateArn` and `PARAM.dataVolumeId`.
   - `'creates no CloudFormation exports'`: `Object.keys(template.toJSON().Outputs ?? {})` has no entry with an `Export`.
-- [ ] **Step 2:** Run it. Expected: FAIL.
-- [ ] **Step 3:** Implement. Use `HostedZone.fromHostedZoneAttributes` with `CONFIG.hostedZoneId` (no context lookups). Give the DLM role the AWS managed policy `service-role/AWSDataLifecycleManagerServiceRole`. Set `RemovalPolicy.RETAIN` on the certificate too.
-- [ ] **Step 4:** Run the tests and the synth. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the long-lived stack with the retained data volume`.
+- [x] **Step 2:** Run it. Expected: FAIL.
+- [x] **Step 3:** Implement. Use `HostedZone.fromHostedZoneAttributes` with `CONFIG.hostedZoneId` (no context lookups). Give the DLM role the AWS managed policy `service-role/AWSDataLifecycleManagerServiceRole`. Set `RemovalPolicy.RETAIN` on the certificate too.
+- [x] **Step 4:** Run the tests and the synth. Expected: PASS.
+- [x] **Step 5: Stop (commit):** `feat: the long-lived stack with the retained data volume`.
 
 ---
 
@@ -237,26 +237,26 @@ Claude runs every command it can, each AWS change after James's OK. James does t
 What the script does, in order:
 1. Writes `ECS_CLUSTER=<clusterName>`, `ECS_ENABLE_TASK_IAM_ROLE=true`, `ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true`, `ECS_CONTAINER_STOP_TIMEOUT=120s` to `/etc/ecs/ecs.config`.
 2. Waits up to 300 s for `/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_<volume id without the dash>` (the attachment can lag the instance).
-3. **Formats only an empty device:** `blkid <dev> || mkfs.xfs -L portfolio-data <dev>`.
-4. Adds `LABEL=portfolio-data /data xfs defaults,nofail 0 2` to `/etc/fstab` once (guarded by `grep -q`), then `mount -a`.
+3. **Formats only an empty device:** `blkid <dev> || mkfs.xfs -L pfolio-data <dev>`.
+4. Adds `LABEL=pfolio-data /data xfs defaults,nofail 0 2` to `/etc/fstab` once (guarded by `grep -q`), then `mount -a`.
 5. Creates `/data/postgres` (owner `999:999`, mode `700`), and `/data/folio/storage` and `/data/folio/chroma` (owner `10001:10001`).
 6. Creates a 2 GiB `/swapfile` once (mode `600`, `mkswap`, `swapon`, an fstab line).
 7. Installs a systemd unit `block-imds-from-containers.service` (`After=docker.service`, `WantedBy=multi-user.target`). It runs `iptables -C DOCKER-USER -i docker+ -d 169.254.169.254/32 -j DROP || iptables -I DOCKER-USER 1 -i docker+ -d 169.254.169.254/32 -j DROP`. It's enabled and started. The ECS credential address `169.254.170.2` is left alone.
 8. Installs `amazon-cloudwatch-agent` with `dnf` and writes its config: `mem_used_percent`, plus `disk_used_percent` for the paths `/` and `/data`, every 60 s, with `append_dimensions` `InstanceId` and `drop_device: true`. Then starts it.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'joins the cluster with task roles on'`: contains `ECS_CLUSTER=portfolio` and `ECS_ENABLE_TASK_IAM_ROLE=true`.
   - `'never formats a volume that already has a filesystem'`: the `mkfs.xfs` line also contains `blkid` and `||`, and no line runs `mkfs` unguarded.
-  - `'mounts /data by label with nofail'`: contains `LABEL=portfolio-data /data xfs defaults,nofail`.
+  - `'mounts /data by label with nofail'`: contains `LABEL=pfolio-data /data xfs defaults,nofail`.
   - `'adds the fstab and swap lines only once'`: both appends are guarded by `grep -q`.
   - `'gives the stateful apps their own folders'`: contains `chown 999:999 /data/postgres` and `chown -R 10001:10001 /data/folio`.
   - `'keeps containers away from the instance metadata, not from task credentials'`: contains `-d 169.254.169.254/32 -j DROP`, and no line mentions `169.254.170.2`.
   - `'reports memory and both disks'`: the agent config parses as JSON and names `mem_used_percent`, `disk_used_percent`, `/`, and `/data`.
   - `'is idempotent when run twice'`: run the generated script with `bash -n` (syntax check) through `child_process.execFileSync`.
-- [ ] **Step 2:** Run it. Expected: FAIL.
-- [ ] **Step 3:** Implement `bootScript`.
-- [ ] **Step 4:** Run it. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the server boot script`.
+- [x] **Step 2:** Run it. Expected: FAIL.
+- [x] **Step 3:** Implement `bootScript`.
+- [x] **Step 4:** Run it. Expected: PASS.
+- [x] **Step 5: Stop (commit):** `feat: the server boot script`.
 
 ---
 
@@ -270,19 +270,19 @@ What the script does, in order:
 - Consumes: `bootScript` (Task 5), `PARAM.dataVolumeId`, `PARAM.alertsTopicArn`.
 - Produces: `class AppsStack extends Stack` with public `vpc`, `cluster: ecs.Cluster`, `server: Server`, `alerts: sns.ITopic`. `class Server extends Construct` with `instance: ec2.Instance`, `securityGroup: ec2.SecurityGroup`, and `elasticIp: ec2.CfnEIP`. Writes `PARAM.vpcCidr` and `PARAM.clusterName`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'builds a two-subnet public VPC with no NAT'`: `AWS::EC2::VPC` `CidrBlock: '10.20.0.0/16'`, exactly 2 `AWS::EC2::Subnet` (one in each of `CONFIG.primaryAz` and `CONFIG.secondaryAz`, both public), and 0 `AWS::EC2::NatGateway`.
   - `'pins the server so a deploy never replaces it'`: one `AWS::EC2::Instance` whose `ImageId` is the literal `CONFIG.amiId` (not a parameter or SSM reference), `InstanceType: 't3a.medium'`, `CreditSpecification.CPUCredits: 'standard'`, in the `CONFIG.primaryAz` subnet, with an encrypted 30 GB gp3 root.
-  - `'requires IMDSv2 with a hop limit of 1'`: the instance's launch template has `HttpTokens: 'required'` and `HttpPutResponseHopLimit: 1`.
+  - `'requires IMDSv2 with a hop limit of 1'`: the instance's `MetadataOptions` has `HttpTokens: 'required'` and `HttpPutResponseHopLimit: 1`.
   - `'allows no SSH and accepts only the load balancer'`: the server's security group has no ingress on 22. Its only ingress is TCP 32768 to 65535 from a security group (filled by Task 7). This test asserts no `CidrIp` ingress at all.
   - `'attaches the retained volume and an Elastic IP'`: one `AWS::EC2::VolumeAttachment` whose `VolumeId` resolves the SSM parameter `/portfolio/infra/data-volume-id`, and one `AWS::EC2::EIP` with an association to the instance.
   - `'lets the server run ECS and Session Manager, and nothing more'`: the instance role has exactly the managed policies `service-role/AmazonEC2ContainerServiceforEC2Role`, `AmazonSSMManagedInstanceCore`, and `CloudWatchAgentServerPolicy`.
   - `'names the cluster portfolio, with Container Insights off'`: `AWS::ECS::Cluster` `ClusterName: 'portfolio'`, and its settings have `containerInsights: 'disabled'`.
   - `'alarms on the server'` (all to the alerts topic): `StatusCheckFailed_System` with an `arn:aws:automate:us-east-1:ec2:recover` action; `StatusCheckFailed_Instance` with `arn:aws:automate:us-east-1:ec2:reboot`; `CPUCreditBalance` below 100; `CWAgent` `mem_used_percent` above 85; `CWAgent` `disk_used_percent` above 80 for `path` `/data`.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement. The launch template carries the metadata options and is attached to the instance by `LaunchTemplate` ID and version (an escape hatch on `CfnInstance`). Set `userDataCausesReplacement: false`. The user data is `bootScript({ clusterName: 'portfolio', dataVolumeId, region })`. Use device name `/dev/sdf` for the attachment.
-- [ ] **Step 4:** Run the tests and the synth. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the server and the cluster`.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement. The metadata options sit on the instance itself (`MetadataOptions` on `AWS::EC2::Instance`), with no launch template, because a `LaunchTemplate` on an instance is replace-on-update (decided in review, 2026-11-22). Set `userDataCausesReplacement: false`. The user data is `bootScript({ clusterName: 'portfolio', dataVolumeId, region })`. Use device name `/dev/sdf` for the attachment.
+- [x] **Step 4:** Run the tests and the synth. Expected: PASS.
+- [x] **Step 5: Stop (commit):** `feat: the server and the cluster`.
 
 ---
 
@@ -300,18 +300,18 @@ The container: image `pgvector/pgvector:pg17` **pinned by digest** (the implemen
 
 The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `DesiredCount: 1`, `DeploymentConfiguration` `MinimumHealthyPercent: 0`, `MaximumPercent: 100`. It's L1 because the L2 `Ec2Service` expects capacity CDK manages, and this cluster's capacity is the standalone instance.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'listens only on the Docker bridge'`: the container's command contains `listen_addresses=172.17.0.1`, and `NetworkMode` is `host`.
   - `'never runs two copies on one data folder'`: the service has `MinimumHealthyPercent: 0`, `MaximumPercent: 100`, `DesiredCount: 1`.
   - `'keeps its data on the retained volume'`: a host volume with `SourcePath: '/data/postgres'`, mounted at `/var/lib/postgresql/data`.
   - `'takes its password from SSM, never from plain environment'`: `Secrets` has `POSTGRES_PASSWORD` from an ARN ending `parameter/portfolio/postgres/superuser-password`, and no `Environment` entry holds `PASSWORD`.
   - `'is hardened'`: `ReadonlyRootFilesystem: true`, `LinuxParameters.Capabilities.Drop` includes `ALL`, `DockerSecurityOptions` includes `no-new-privileges`, `User: '999:999'`, and the image contains `@sha256:`.
   - `'logs no statements'`: the command contains `log_statement=none`.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4: Check the container locally before trusting it.** Run the pinned image with the same flags (`--read-only`, `--tmpfs` for both paths, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 999:999`, a temporary data directory owned by 999, and a throwaway password). Confirm `pg_isready` passes and `CREATE EXTENSION vector` works as the superuser. Use a free port: 5432 may be taken by another project, so don't stop anything you didn't start. Remove the container and the folder afterwards. If the read-only root or the dropped capabilities stop it from starting, report the error instead of loosening the flags silently.
-- [ ] **Step 5:** Run the tests. Expected: PASS.
-- [ ] **Step 6: Stop (commit):** `feat: PostgreSQL 17 with pgvector on the bridge`.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4: Check the container locally before trusting it.** Run the pinned image with the same flags (`--read-only`, `--tmpfs` for both paths, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 999:999`, a temporary data directory owned by 999, and a throwaway password). Confirm `pg_isready` passes and `CREATE EXTENSION vector` works as the superuser. Use a free port: 5432 may be taken by another project, so don't stop anything you didn't start. Remove the container and the folder afterwards. If the read-only root or the dropped capabilities stop it from starting, report the error instead of loosening the flags silently.
+- [x] **Step 5:** Run the tests. Expected: PASS.
+- [x] **Step 6: Stop (commit):** `feat: PostgreSQL 17 with pgvector on the bridge`.
 
 ---
 
@@ -325,7 +325,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 - Consumes: `vpc`, `server.securityGroup` (Task 6), `PARAM.certificateArn`, `APPS`, `CONFIG.anthropicRanges`.
 - Produces: `class Edge extends Construct` with `alb: elbv2.ApplicationLoadBalancer` and `https: elbv2.ApplicationListener`. `class Firewall extends Construct` takes `{ alb, apps: readonly AppSpec[], anthropicRanges: string[] }`. Writes `PARAM.albDnsName` and `PARAM.albZoneId`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - **Edge:**
     - `'uses exactly two subnets'`: the load balancer's `Subnets` has length 2.
     - `'redirects HTTP and answers unknown hosts with 404'`: a port 80 listener with a `redirect` to `HTTPS` port 443 (`HTTP_301`), and a port 443 listener whose default action is `fixed-response` with `StatusCode: '404'`.
@@ -339,10 +339,10 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
     - `'gives Anthropic its own higher limit'`: the third rule has `Limit: 3000` and a scope-down that is the Anthropic IP set itself.
     - `'protects the load balancer'`: one `AWS::WAFv2::WebACLAssociation` to the load balancer.
     - **Review Focus 4:** `'never counts the audit status check as expensive'`: for each regex in the set, `new RegExp(r).test('/api/audit/status')` combined with the method condition means GET is excluded. Assert the method match is `POST`, and that `^/api/audit/` matches `/api/audit/ghs`.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement. WAF metrics on, sampled requests on, and no WAF logging (cost).
-- [ ] **Step 4:** Run the tests and the synth. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the load balancer and the firewall`.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement. WAF metrics on, sampled requests on, and no WAF logging (cost).
+- [x] **Step 4:** Run the tests and the synth. Expected: PASS.
+- [x] **Step 5: Stop (commit):** `feat: the load balancer and the firewall`.
 
 ---
 
@@ -358,7 +358,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 
 **Names Phase 3 relies on:** the service is `<slug>` in cluster `portfolio`. The task definition families are `<slug>-web`, `<slug>-setup` (Open Door and Resume IQ), and `<slug>-cleanup`. The SSM prefix is `/portfolio/<slug>/`.
 
-- [ ] **Step 1: Write the failing tests** (for `packwright` and `opendoor`, plus a template-wide check):
+- [x] **Step 1: Write the failing tests** (for `packwright` and `opendoor`, plus a template-wide check):
   - `'keeps the last five images and scans each push'`: repository `portfolio/packwright`, `ImageScanningConfiguration.ScanOnPush: true`, and a lifecycle rule `countNumber: 5`.
   - `'routes only its own host to its own target group'`: a listener rule with priority 20, a `host-header` condition of exactly `packwright.jameslittlefield.net`, forwarding to target group `packwright`. That group is `TargetType: 'instance'`, `Protocol: 'HTTP'`, `HealthCheckPath: '/health/live'`, interval 15, timeout 5, healthy 2, unhealthy 3, and `deregistration_delay.timeout_seconds` = `90` (`120` for `resumeiq`).
   - `'reads only its own secrets'`: the execution role's policy allows `ssm:GetParameters` only on `arn:aws:ssm:us-east-1:<account>:parameter/portfolio/packwright/*`, and the task role has no policy statements.
@@ -367,11 +367,11 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
   - **Review Focus 5:** `'touches nothing of another app's'`: in the deploy role's policy, every resource that names an app names `packwright`. ECR push actions are on `portfolio/packwright` only, and `iam:PassRole` is on exactly the two `packwright-*` roles, with the condition `iam:PassedToService` = `ecs-tasks.amazonaws.com`. `ecs:CreateService`, `ecs:UpdateService`, `ecs:DescribeServices` apply to `service/portfolio/packwright` only. `ecs:RunTask` applies to `task-definition/packwright-*`, with the condition `ecs:cluster` equal to the cluster's ARN. `ecs:RegisterTaskDefinition` and `ecs:DescribeTaskDefinition` are on `*`, since the API has no resource-level control (the PassRole limit is what keeps them safe). The policy includes `ecr:GetAuthorizationToken` on `*`, and `ecs:DescribeTasks`, `logs:GetLogEvents` on its own log group. Template-wide: no deploy role's policy mentions another slug.
   - `'alarms when it has no healthy host, but only emails once live'`: an alarm named `packwright-no-healthy-host` on `HealthyHostCount` (dimensions: this target group and the load balancer), `LessThanThreshold` 1, `TreatMissingData: 'breaching'`, and no `AlarmActions` while `live: false`. A second test with `live: true` has the alerts topic as its action.
   - `'keeps logs 14 days'`: log group `/portfolio/packwright` with `RetentionInDays: 14`.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement. The target group has no targets until Phase 3's service registers them.
-- [ ] **Step 4:** Write `docs/secrets.md`: one table per app with every SecureString name the app reads, copied from its deploy notes, under `/portfolio/<slug>/`. Note that Open Door's notes proposed `/portfolio/open-door/`. The slug is `opendoor`, and Phase 3 updates Open Door's `DEPLOY.md` to match. Plain values stay in each app's task definition, not here. The PostgreSQL address for the apps is `172.17.0.1:5432`. `FORWARDED_ALLOW_IPS` is the VPC CIDR, `10.20.0.0/16`.
-- [ ] **Step 5:** Run the tests and the synth. Expected: PASS.
-- [ ] **Step 6: Stop (commit):** `feat: a deploy slot for each app`.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement. The target group has no targets until Phase 3's service registers them.
+- [x] **Step 4:** Write `docs/secrets.md`: one table per app with every SecureString name the app reads, copied from its deploy notes, under `/portfolio/<slug>/`. Note that Open Door's notes proposed `/portfolio/open-door/`. The slug is `opendoor`, and Phase 3 updates Open Door's `DEPLOY.md` to match. Plain values stay in each app's task definition, not here. The PostgreSQL address for the apps is `172.17.0.1:5432`. `FORWARDED_ALLOW_IPS` is the VPC CIDR, `10.20.0.0/16`.
+- [x] **Step 5:** Run the tests and the synth. Expected: PASS.
+- [x] **Step 6: Stop (commit):** `feat: a deploy slot for each app`.
 
 ---
 
@@ -386,7 +386,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 
 `fallback/function.js` (CloudFront Functions runtime 2.0): a request whose path starts with `/assets/` passes through. Any other request gets its URI set to `/<slug>.html`, where the slug is the Host header's first label if it's one of the four. An unknown host gets `/index.html`, a plain page linking the portfolio. Each page is plain HTML with inline CSS. It says the app is "back shortly" and links the portfolio and the other three apps. The video and case-study links are added in Phase 3.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - **Function:** `'serves each app its own page for every path'`: load `fallback/function.js` in a `vm` context and call `handler` with an event for host `opendoor.jameslittlefield.net` and URI `/api/v1/anything`. The result's URI is `/opendoor.html`. `/assets/x.mp4` stays `/assets/x.mp4`. Host `evil.example` gives `/index.html`.
   - **Site:**
     - `'serves the four hosts from a private bucket'`: a distribution with `Aliases` equal to the four hosts, the wildcard certificate, an origin access control, and a bucket with Block Public Access on and no website hosting.
@@ -397,10 +397,10 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
     - `'pairs a primary on the load balancer with a secondary on CloudFront'`: two `AWS::Route53::RecordSet` of type `A` for `packwright.jameslittlefield.net`. One has `Failover: 'PRIMARY'`, an alias to the load balancer, and `EvaluateTargetHealth: false`. The other has `Failover: 'SECONDARY'` and an alias to the distribution.
     - `'fails over on that app's own alarm only'`: one `AWS::Route53::HealthCheck` with `Type: 'CLOUDWATCH_METRIC'`, `AlarmIdentifier.Name: 'packwright-no-healthy-host'`, region `us-east-1`, and `InsufficientDataHealthStatus: 'Unhealthy'`, referenced by the primary record.
     - `'creates no pair while no app is live'`: the `LongLivedStack` template has 0 `AWS::Route53::RecordSet`.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement. Deploy `fallback/site` with `BucketDeployment`. The bucket and distribution are `RETAIN`.
-- [ ] **Step 4:** Run the tests and the synth. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: the fallback site and failover pairs`.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement. Deploy `fallback/site` with `BucketDeployment`. The bucket and distribution are `RETAIN`.
+- [x] **Step 4:** Run the tests and the synth. Expected: PASS.
+- [x] **Step 5: Stop (commit):** `feat: the fallback site and failover pairs`.
 
 ---
 
@@ -412,17 +412,17 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 **Interfaces:**
 - Produces: a Scheduler schedule group `portfolio-jobs`. Phase 3 puts every app's hourly job in it and starts each task with `group: 'scheduled'`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'tells James when a scheduled job exits non-zero'`: an `AWS::Events::Rule` matching `source: ['aws.ecs']`, `detail-type: ['ECS Task State Change']`, `detail.group: ['scheduled']`, `detail.lastStatus: ['STOPPED']`, `detail.containers.exitCode: [{ 'anything-but': 0 }]`, targeting the alerts topic.
   - `'and when one fails to start'`: a second rule with `detail.stopCode: ['TaskFailedToStart']` and the same group.
   - `'and when the scheduler cannot launch it'`: a schedule group named `portfolio-jobs`, and an alarm on `AWS/Scheduler` `TargetErrorCount` for that group above 0.
   - `'alarms on load balancer 5xx'`: an alarm on `HTTPCode_ELB_5XX_Count`, sum of at least 10 over 5 minutes, 2 periods, to the topic.
   - The topic's policy lets `events.amazonaws.com` publish.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run everything: `npm test`, `npm run typecheck`, `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: alerts for failed scheduled jobs and load balancer errors`.
-- [ ] **Step 6: PR checkpoint.** If the repo is on GitHub (Task 1 Step 7), stop for James's OK to push the branch and open a PR into `main`, and suggest a review before merging.
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run everything: `npm test`, `npm run typecheck`, `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
+- [x] **Step 5: Stop (commit):** `feat: alerts for failed scheduled jobs and load balancer errors`.
+- [x] **Step 6: PR checkpoint.** If the repo is on GitHub (Task 1 Step 7), stop for James's OK to push the branch and open a PR into `main`, and suggest a review before merging.
 
 ---
 

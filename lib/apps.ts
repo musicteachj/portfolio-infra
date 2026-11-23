@@ -15,6 +15,8 @@ export interface AppSpec {
 
 const DOMAIN = 'jameslittlefield.net'
 
+// Each pattern that ends in `/?$` matches with or without a trailing slash. The WAF lowercases the
+// path first, so every pattern here must be lowercase.
 // WAF caps one regex pattern set at 10 patterns, so Folio's three workspace
 // routes share one pattern instead of getting one each.
 export const APPS: readonly AppSpec[] = [
@@ -27,7 +29,7 @@ export const APPS: readonly AppSpec[] = [
     deregistrationDelaySeconds: 90,
     listenerPriority: 10,
     stateful: false,
-    expensivePaths: ['^/api/v1/sandboxes$', '^/api/v1/assistant/conversations/[^/]+/turns$'],
+    expensivePaths: ['^/api/v1/sandboxes/?$', '^/api/v1/assistant/conversations/[^/]+/turns/?$'],
     live: false,
   },
   {
@@ -39,7 +41,7 @@ export const APPS: readonly AppSpec[] = [
     deregistrationDelaySeconds: 90,
     listenerPriority: 20,
     stateful: false,
-    expensivePaths: ['^/api/audit/', '^/api/labels/(upc-a|ghs|us-food)/export$', '^/mcp$'],
+    expensivePaths: ['^/api/audit/', '^/api/labels/(upc-a|ghs|us-food)/export/?$', '^/mcp/?$'],
     live: false,
   },
   {
@@ -51,7 +53,7 @@ export const APPS: readonly AppSpec[] = [
     deregistrationDelaySeconds: 120,
     listenerPriority: 30,
     stateful: false,
-    expensivePaths: ['^/api/ai/', '^/api/demo/start$'],
+    expensivePaths: ['^/api/ai/', '^/api/demo/start/?$'],
     live: false,
   },
   {
@@ -64,8 +66,8 @@ export const APPS: readonly AppSpec[] = [
     listenerPriority: 40,
     stateful: true,
     expensivePaths: [
-      '^/api/workspaces/[^/]+/(generate/|templates/[^/]+/(ai-fill|fill-from-document)$|brand/extract$)',
-      '^/api/auth/demo-login$',
+      '^/api/workspaces/[^/]+/(generate/|templates/[^/]+/(ai-fill|fill-from-document)/?$|brand/extract/?$)',
+      '^/api/auth/demo-login/?$',
     ],
     live: false,
   },

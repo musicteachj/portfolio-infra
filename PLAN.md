@@ -22,7 +22,7 @@ Update the row for your piece at the end of every session: what's done, what's n
 | 1 | Open Door local readiness (its Phase 9a) | `open-door/docs/plans/2026-11-19-phase-9a-demo-readiness.md` | Done: merged into `dev` (PR #130, 2026-11-21) after an independent review. Deploy contract in `open-door/docs/DEPLOY.md` | 2026-11-21 |
 | 1 | Resume IQ local readiness | `smart-resume-builder/docs/superpowers/plans/2026-11-19-demo-mode-and-deploy-readiness.md` | Done (0.17.0): merged into `dev` (PR #49, 2026-11-21) after an independent review. Deploy notes in `smart-resume-builder/docs/DEPLOYMENT.md` | 2026-11-21 |
 | 1 | Folio local readiness | `brand-content-studio/docs/superpowers/plans/2026-11-19-demo-sessions-and-deploy-readiness.md` | Done: merged into `dev` (PR #86, 2026-11-21) after an independent review. Deploy notes in `brand-content-studio/docs/DEPLOY.md` | 2026-11-21 |
-| 2 | AWS foundation (CDK in this repo) | `docs/plans/2026-11-22-phase-2-aws-foundation.md` | In progress. Task 1 Steps 1 to 5 done: the CDK project scaffold (aws-cdk-lib 2.278.0, tests and typecheck green), not yet committed. Folio's WAF regexes merged into one (WAF allows 10 per set). Next: the first commit and the GitHub repo (James's OK), then Task 2 account setup. Nothing applied to AWS | 2026-11-22 |
+| 2 | AWS foundation (CDK in this repo) | `docs/plans/2026-11-22-phase-2-aws-foundation.md` | In progress on branch `phase-2-foundation`. Done: Tasks 1 to 11 (all code, each reviewed) and Task 2's account setup (Identity Center admin, `portfolio` CLI profile, EBS default encryption, CDK bootstrap, PostgreSQL password in SSM). A final whole-branch review caught a first-boot blocker (the XFS label was over 12 characters) and its fix wave is reviewed. Leftovers from the retired apps deleted: the empty `portfolio-cluster`, the `portfolio-alb` load balancer with its 2 public IPs and target group (about $24 a month). James decided (2026-11-22) that a compromised deploy of one app is treated as reaching the shared server, gated by required approval on each production environment (design section 8). Next: the PR into `main`, then Task 12 (deploy Baseline, LongLived, Apps, each after `cdk diff` and James's OK), Task 13 (portfolio site OIDC), Task 14 (outside-AWS setup and runbooks). Delete the old $50 budget once the baseline is live. No CDK stack applied yet | 2026-11-22 |
 | 3 | Deploy each app, go-live checks | To be written with Phase 2 | Not started | 2026-11-19 |
 | 4 | Portfolio links, then the resume goes out | `my-portfolio` (after its rewrite launches) | Not started | 2026-11-19 |
 
@@ -217,6 +217,13 @@ For each app, in order (Packwright, Open Door, Resume IQ, Folio):
 - **Folio:**
   - The host folders `/data/folio/storage` and `/data/folio/chroma` are owned by uid 10001, set in the instance user data. Otherwise the app refuses to start.
   - The cleanup task needs `JWT_SECRET_KEY`.
+- **From the Phase 2 reviews (2026-11-22), for Phase 3:**
+  - Each repo's `production` environment requires James's approval (reviewer) before a deploy runs, limited to `main`.
+  - Scheduled jobs (EventBridge Scheduler) run a task definition ARN with an explicit revision, never the bare family.
+  - `create-service` and `update-service` always pass the full task-definition revision ARN (the deploy role's `ecs:task-definition` condition denies calls without it).
+  - Services and task definitions are created by each app's deploy workflow; slugs are `opendoor`, `packwright`, `resumeiq`, `folio`; secrets are listed in `docs/secrets.md`; nothing secret goes in a task definition's plain environment.
+  - Stateful services (Folio) use the placement constraint `attribute:data-mounted == true`, like PostgreSQL.
+  - The deploy roles have no `ecs:TagResource`. If a deploy script passes `--tags` or `--propagate-tags` to `create-service` or `run-task`, first add `ecs:TagResource` (scoped to the app's own service and tasks) to its deploy role.
 
 ## Phase 4: portfolio links
 
@@ -240,3 +247,4 @@ Decisions live in the design's sections 7, 8, and 10. Add new ones there, with t
 - 2026-11-19: Folio seeds at startup from a free embeddings file. Dependabot: security fixes only for Folio and Packwright. Plans are executed subagent-driven (James).
 - 2026-11-19: Packwright allows Turnstile test keys in production only when every hostname is local, and keys its visitor hash with `AUDIT_IP_HASH_KEY` (design section 8).
 - 2026-11-20: Resume IQ allows Turnstile test keys in production only when every `ALLOWED_HOSTS` entry is local, the same rule as Packwright (design section 8).
+- 2026-11-22: a compromised deploy of one app is treated as reaching the shared server; every repo's production environment requires James's approval, privileged containers are refused, schedules pin revisions (design section 8).
