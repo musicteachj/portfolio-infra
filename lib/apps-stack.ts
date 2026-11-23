@@ -6,10 +6,12 @@ import * as ssm from 'aws-cdk-lib/aws-ssm'
 import { DependencyGroup } from 'constructs'
 import type { Construct } from 'constructs'
 import { APPS } from './apps'
+import type { AppSpec } from './apps'
 import { CONFIG } from './config'
 import { AppSlot } from './constructs/app-slot'
 import { Edge } from './constructs/edge'
 import { JobAlerts } from './constructs/job-alerts'
+import { JobSchedule } from './constructs/job-schedule'
 import { Postgres } from './constructs/postgres'
 import { Server } from './constructs/server'
 import { Firewall } from './constructs/waf'
@@ -18,6 +20,11 @@ import { PARAM } from './shared-params'
 const CLUSTER_NAME = 'portfolio'
 
 // Everything that can be torn down and rebuilt: the network, the server, and the cluster.
+export interface AppsStackProps extends cdk.StackProps {
+  // Tests pass their own list (for example with one app live). Defaults to the real list.
+  apps?: readonly AppSpec[]
+}
+
 export class AppsStack extends cdk.Stack {
   public readonly vpc: ec2.Vpc
   public readonly cluster: ecs.Cluster
@@ -25,8 +32,9 @@ export class AppsStack extends cdk.Stack {
   public readonly alerts: sns.ITopic
   public readonly edge: Edge
 
-  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+  constructor(scope: Construct, id: string, props?: AppsStackProps) {
     super(scope, id, props)
+    const apps = props?.apps ?? APPS
 
     this.vpc = new ec2.Vpc(this, 'Vpc', {
       ipAddresses: ec2.IpAddresses.cidr(CONFIG.vpcCidr),
@@ -74,14 +82,15 @@ export class AppsStack extends cdk.Stack {
     })
     new Firewall(this, 'Firewall', {
       alb: this.edge.alb,
-      apps: APPS,
+      apps,
       anthropicRanges: [...CONFIG.anthropicRanges],
     })
 
     // Built from the account ID: the provider lives in the Baseline stack, which this one does not import.
     const oidcProviderArn = `arn:aws:iam::${this.account}:oidc-provider/token.actions.githubusercontent.com`
-    for (const app of APPS) {
-      new AppSlot(this, `Slot-${app.slug}`, {
+    const slots = new Map<string, AppSlot>()
+    for (const app of apps) {
+      const slot = new AppSlot(this, `Slot-${app.slug}`, {
         app,
         cluster: this.cluster,
         vpc: this.vpc,
@@ -89,10 +98,26 @@ export class AppsStack extends cdk.Stack {
         alerts: this.alerts,
         oidcProviderArn,
       })
+      slots.set(app.slug, slot)
     }
 
     // The rules and alarms publish to the imported topic; its policy is in the Baseline stack.
-    new JobAlerts(this, 'JobAlerts', { cluster: this.cluster, alb: this.edge.alb, alerts: this.alerts })
+    const jobAlerts = new JobAlerts(this, 'JobAlerts', { cluster: this.cluster, alb: this.edge.alb, alerts: this.alerts })
+
+    // Only live apps get schedules: the revision parameter exists once the app's first deploy wrote it.
+    for (const app of apps.filter((a) => a.live)) {
+      const slot = slots.get(app.slug) as AppSlot
+      for (const job of app.jobs) {
+        new JobSchedule(this, `Job-${app.slug}-${job.name}`, {
+          app,
+          job: job.name,
+          cluster: this.cluster,
+          executionRole: slot.executionRole,
+          taskRole: slot.taskRole,
+          group: jobAlerts.scheduleGroup,
+        })
+      }
+    }
 
     new ssm.StringParameter(this, 'VpcCidrParam', {
       parameterName: PARAM.vpcCidr,

@@ -85,6 +85,28 @@ definition from any deploy role can mount host paths. Contain first:
    `sudo docker ps` for containers ECS does not list.
 4. Then look, revoke, and rotate: `restore.md`, "After a compromised deploy".
 
+## A deploy's smoke test failed
+
+`deploy.sh` exits 1 when its smoke test fails after the service was updated. It writes no job
+revision, but the new version keeps serving: the circuit breaker only rolls back tasks that fail
+health checks.
+
+1. Read the failing check in the Actions log.
+2. Find the previous web revision (the one before the current deployment):
+   ```sh
+   aws ecs describe-services --cluster portfolio --services <slug> --query 'services[0].deployments'
+   aws ecs list-task-definitions --family-prefix <slug>-web --sort DESC --max-items 3
+   ```
+3. Roll back, always with the full revision ARN, and wait:
+   ```sh
+   aws ecs update-service --cluster portfolio --service <slug> \
+     --task-definition arn:aws:ecs:us-east-1:<account>:task-definition/<slug>-web:<previous>
+   aws ecs wait services-stable --cluster portfolio --services <slug>
+   ```
+4. Re-run the smoke test by hand, or check the app's readiness path.
+5. No `PortfolioApps` deploy is needed: the job revisions were never written. Fix forward with a
+   new commit on `main`.
+
 ## AWS bill spike
 
 1. The email is from `portfolio-anomalies-5-usd` (daily, $5 or more) or the `portfolio-monthly`

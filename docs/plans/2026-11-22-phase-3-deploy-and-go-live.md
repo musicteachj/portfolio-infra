@@ -129,17 +129,17 @@
 - `AppSlot`'s deploy role gains `ssm:PutParameter` on `arn:aws:ssm:<region>:<account>:parameter/portfolio/<slug>/*-revision` only.
 - **Revision check, before every `PortfolioApps` deploy** (not only ones you expect to move a revision: each deploy picks up whatever is in `/portfolio/<slug>/*-revision` at that moment, and a moved revision makes CloudFormation update that schedule and write `State: ENABLED`, undoing a paused schedule): read `/portfolio/<slug>/<job>-revision` and check `aws ecs describe-task-definition --task-definition <slug>-<job>:<revision> --query 'taskDefinition.containerDefinitions[].image'` names the image tag of the `main` commit James approved. `cdk diff` does not show a changed parameter value.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `'runs each live app's cleanup hourly on the cluster'`: with `opendoor` live, an `AWS::Scheduler::Schedule` in group `portfolio-jobs`, `ScheduleExpression: 'rate(1 hour)'`, target ECS parameters with `TaskDefinitionArn` built from `task-definition/opendoor-cleanup:` and the `/portfolio/opendoor/cleanup-revision` parameter, `LaunchType: 'EC2'`, `Group: 'scheduled'`.
   - `'never runs the bare family'`: no `TaskDefinitionArn` ends in `task-definition/<slug>-cleanup` without a revision.
   - `'has no schedule until the app is live'`: no schedule names an app with `live: false`.
   - `'lets each deploy role write only its own revision parameters'`: `ssm:PutParameter` on `parameter/portfolio/opendoor/*-revision`, and nothing else in SSM.
   - `'may run only its own job'`: the schedule role allows `ecs:RunTask` on `task-definition/opendoor-cleanup*` with `ecs:cluster` equal to the cluster ARN, and `iam:PassRole` on exactly `opendoor-execution` and `opendoor-task`.
   - `'Packwright has no scheduled job'`: no schedule names `packwright`.
-- [ ] **Step 2:** Run it. Expected: FAIL.
-- [ ] **Step 3:** Implement. After the first app's cleanup goes live (Task 5 Step 6), confirm in the schedule's first run that the task's `taskDefinitionArn` carries the pinned revision.
-- [ ] **Step 4:** Confirm `docs/runbooks/incident.md`'s "AI spend spike" still says: "Set `/portfolio/<slug>/AI_MONTHLY_BUDGET_USD` to `0` and run `aws ecs update-service --cluster portfolio --service <slug> --force-new-deployment`" (written in Phase 2's runbooks), and that `docs/runbooks/patching.md`'s "Pause and resume the scheduled jobs" works against the real schedules.
-- [ ] **Step 5:** Run `npm test` and the synth. Expected: PASS.
+- [x] **Step 2:** Run it. Expected: FAIL.
+- [ ] **Step 3:** Implement. After the first app's cleanup goes live (Task 5 Step 6), confirm in the schedule's first run that the task's `taskDefinitionArn` carries the pinned revision. (2026-11-23: implemented and reviewed; the first-run check waits for Task 5 Step 6.)
+- [ ] **Step 4:** Confirm `docs/runbooks/incident.md`'s "AI spend spike" still says: "Set `/portfolio/<slug>/AI_MONTHLY_BUDGET_USD` to `0` and run `aws ecs update-service --cluster portfolio --service <slug> --force-new-deployment`" (written in Phase 2's runbooks), and that `docs/runbooks/patching.md`'s "Pause and resume the scheduled jobs" works against the real schedules. (2026-11-23: the incident runbook is confirmed; the pause script was read against the code but cannot run until a schedule exists.)
+- [x] **Step 5:** Run `npm test` and the synth. Expected: PASS. (2026-11-23: 14 files, 141 tests.)
 - [ ] **Step 6: Stop (commit, and a `cdk diff` and deploy of `PortfolioApps` with OK).** No app is live yet, so no schedule deploys.
 
 ---
@@ -170,7 +170,7 @@
 - `GET /health` returns 200.
 - `GET /api/audit/status` returns 200 with JSON holding `available`.
 
-- [ ] **Step 1: Write the failing tests** (`deploy/deploy.test.ts`, Vitest, reading the JSON and scripts as files):
+- [x] **Step 1: Write the failing tests** (`deploy/deploy.test.ts`, Vitest, reading the JSON and scripts as files):
   - `'names no NODE_ENV'`: no `environment` entry named `NODE_ENV`.
   - `'trusts exactly one proxy hop'`: `TRUST_PROXY_HOPS` is `'1'`.
   - `'keeps every secret in SSM'` (Review Focus 4): no `environment` name matches `/KEY|SECRET|PASSWORD|TOKEN|URI|URL/`, and every `secrets[].valueFrom` starts with `arn:aws:ssm:__REGION__:__ACCOUNT_ID__:parameter/portfolio/packwright/`.
@@ -178,10 +178,10 @@
   - `'never traces the script'`: `deploy.sh` contains `set -euo pipefail` and not `set -x`.
   - **Review Focus 1:** `'stops before the service when setup fails'`: run `deploy.sh` with a fake `aws` on `PATH` (a shell script recording its calls) for a repo that has a `setup.json`, where the fake returns `exitCode: 1` for the setup task. It exits 1, and no `update-service` or `create-service` call was recorded. Packwright has no setup, so put this test in a fixture folder and run it against the shared script logic.
   - `'creates the service the first time and updates it after'`: with the fake `aws`, `describe-services` returning nothing leads to `create-service`, and `ACTIVE` leads to `update-service`.
-- [ ] **Step 2:** Run it. Expected: FAIL.
-- [ ] **Step 3:** Implement the files and the CI `deploy` job per the deploy contract.
-- [ ] **Step 4:** Run the repo's full checks and `actionlint` on the workflow. Expected: PASS.
-- [ ] **Step 5: Stop (commit, then push and PR into `dev`, each with OK).** Tell James the PR number for review.
+- [x] **Step 2:** Run it. Expected: FAIL.
+- [x] **Step 3:** Implement the files and the CI `deploy` job per the deploy contract.
+- [x] **Step 4:** Run the repo's full checks and `actionlint` on the workflow. Expected: PASS. (2026-11-23: 19 deploy tests, full suite 3356, actionlint 1.7.12 and shellcheck 0.11.0 clean.)
+- [ ] **Step 5: Stop (commit, then push and PR into `dev`, each with OK).** Tell James the PR number for review. (2026-11-23: waiting on James: `/code-review medium` findings to triage first.)
 
 ---
 
