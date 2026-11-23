@@ -11,6 +11,9 @@ export interface AppSpec {
   stateful: boolean // Phase 3: stop-then-start deploys
   expensivePaths: string[] // WAF regexes on the URI path, POST only
   live: boolean // Phase 3 flips this when the app goes live
+  // Scheduled jobs, run hourly as the task definition family `<slug>-<name>`. memoryNote is
+  // descriptive only: the real limit is in the app's task definition.
+  jobs: { name: 'cleanup'; memoryNote: string }[]
 }
 
 const DOMAIN = 'jameslittlefield.net'
@@ -31,6 +34,7 @@ export const APPS: readonly AppSpec[] = [
     stateful: false,
     expensivePaths: ['^/api/v1/sandboxes/?$', '^/api/v1/assistant/conversations/[^/]+/turns/?$'],
     live: false,
+    jobs: [{ name: 'cleanup', memoryNote: '128 MiB' }],
   },
   {
     slug: 'packwright',
@@ -43,6 +47,7 @@ export const APPS: readonly AppSpec[] = [
     stateful: false,
     expensivePaths: ['^/api/audit/', '^/api/labels/(upc-a|ghs|us-food)/export/?$', '^/mcp/?$'],
     live: false,
+    jobs: [],
   },
   {
     slug: 'resumeiq',
@@ -55,6 +60,7 @@ export const APPS: readonly AppSpec[] = [
     stateful: false,
     expensivePaths: ['^/api/ai/', '^/api/demo/start/?$'],
     live: false,
+    jobs: [{ name: 'cleanup', memoryNote: '256 MiB, a full Django process (the design allows 128 to 256)' }],
   },
   {
     slug: 'folio',
@@ -70,5 +76,6 @@ export const APPS: readonly AppSpec[] = [
       '^/api/auth/demo-login/?$',
     ],
     live: false,
+    jobs: [{ name: 'cleanup', memoryNote: '128 MiB' }],
   },
 ]

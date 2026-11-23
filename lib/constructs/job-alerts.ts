@@ -28,6 +28,9 @@ export interface JobAlertsProps {
 // The SNS topic is imported by ARN, so it cannot carry a policy here. The policy that lets
 // events.amazonaws.com and cloudwatch.amazonaws.com publish lives on the topic in the Baseline stack.
 export class JobAlerts extends Construct {
+  // Each app's JobSchedule is created in this group and depends on it.
+  public readonly scheduleGroup: scheduler.CfnScheduleGroup
+
   constructor(scope: Construct, id: string, props: JobAlertsProps) {
     super(scope, id)
     const { cluster, alb, alerts } = props
@@ -106,7 +109,7 @@ export class JobAlerts extends Construct {
       cdk.Annotations.of(rule).acknowledgeWarning('@aws-cdk/aws-events:ruleUnresolvedEnvironment')
     }
 
-    new scheduler.CfnScheduleGroup(this, 'ScheduleGroup', { name: SCHEDULE_GROUP_NAME })
+    this.scheduleGroup = new scheduler.CfnScheduleGroup(this, 'ScheduleGroup', { name: SCHEDULE_GROUP_NAME })
 
     const withActions = (alarm: cloudwatch.Alarm) => {
       alarm.addAlarmAction(topic)
