@@ -88,6 +88,17 @@ export class Server extends Construct {
       role.addManagedPolicy(iam.ManagedPolicy.fromAwsManagedPolicyName(name))
     }
 
+    // The managed AmazonSSMManagedInstanceCore policy allows reading every SSM parameter. The ECS agent
+    // fetches task secrets with each app's execution role, never the instance role, so deny the
+    // instance role any read of the app parameters.
+    this.instance.addToRolePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        actions: ['ssm:GetParameter', 'ssm:GetParameters', 'ssm:GetParametersByPath', 'ssm:GetParameterHistory'],
+        resources: [cdk.Stack.of(this).formatArn({ service: 'ssm', resource: 'parameter', resourceName: 'portfolio/*' })],
+      }),
+    )
+
     this.elasticIp = new ec2.CfnEIP(this, 'ElasticIp', { domain: 'vpc' })
     const cfnInstance = this.instance.node.defaultChild as ec2.CfnInstance
     // Without the gateway attachment, delete can detach the gateway while the instance holds
@@ -132,6 +143,7 @@ export class Server extends Construct {
         ...opts,
       })
       alarm.addAlarmAction(snsAction)
+      alarm.addOkAction(snsAction)
       return alarm
     }
 
@@ -192,6 +204,23 @@ export class Server extends Construct {
         threshold: 80,
         comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
         treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+      },
+    )
+
+    make(
+      'RootDiskAlarm',
+      'root-disk-high',
+      new cloudwatch.Metric({
+        namespace: 'CWAgent',
+        metricName: 'disk_used_percent',
+        dimensionsMap: { InstanceId, path: '/', fstype: 'xfs' },
+        statistic: 'Average',
+        period: cdk.Duration.minutes(5),
+      }),
+      {
+        threshold: 80,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       },
     )
   }

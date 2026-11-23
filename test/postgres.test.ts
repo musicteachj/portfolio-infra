@@ -73,7 +73,7 @@ describe('Postgres', () => {
     const policies = Object.values(t.findResources('AWS::IAM::Policy')) as any[]
     const statements = policies
       .flatMap((p) => p.Properties.PolicyDocument.Statement)
-      .filter((s: any) => JSON.stringify(s.Action).includes('ssm:GetParameters'))
+      .filter((s: any) => s.Effect === 'Allow' && JSON.stringify(s.Action).includes('ssm:GetParameters'))
     expect(statements.length).toBeGreaterThan(0)
     for (const s of statements) {
       expect(JSON.stringify(s.Resource)).toMatch(/parameter\/portfolio\/postgres\/superuser-password/)

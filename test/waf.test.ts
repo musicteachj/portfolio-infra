@@ -79,7 +79,11 @@ describe('Firewall', () => {
             RegexPatternSetReferenceStatement: {
               Arn: { 'Fn::GetAtt': [regexId, 'Arn'] },
               FieldToMatch: { UriPath: {} },
-              TextTransformations: [{ Priority: 0, Type: 'NONE' }],
+              TextTransformations: [
+                { Priority: 0, Type: 'URL_DECODE' },
+                { Priority: 1, Type: 'NORMALIZE_PATH' },
+                { Priority: 2, Type: 'LOWERCASE' },
+              ],
             },
           },
           notAnthropic(),
@@ -130,5 +134,32 @@ describe('Firewall', () => {
       expect(allowed.has(p)).toBe(true)
       expect(p.length).toBeLessThanOrEqual(200)
     }
+  })
+
+  it('matches paths after the WAF lowercases and strips them, with or without a trailing slash', () => {
+    const patterns: string[] = one('AWS::WAFv2::RegexPatternSet').props.RegularExpressionList
+    // Simulates URL_DECODE, NORMALIZE_PATH, then LOWERCASE closely enough for these paths.
+    const normalize = (p: string) => decodeURIComponent(p).replace(/\/{2,}/g, '/').toLowerCase()
+    const matches = (p: string) => patterns.some((r) => new RegExp(r).test(normalize(p)))
+    expect(matches('/MCP')).toBe(true)
+    expect(matches('/mcp')).toBe(true)
+    expect(matches('/mcp/')).toBe(true)
+    expect(matches('/api/v1/sandboxes/')).toBe(true)
+    expect(matches('/api/v1/sandboxes')).toBe(true)
+    expect(matches('/%6Dcp')).toBe(true)
+    expect(matches('/mcp/extra')).toBe(false)
+    for (const p of patterns) expect(p).toBe(p.toLowerCase())
+  })
+
+  it('still excludes GET /api/audit/status through the POST method match', () => {
+    const [, expensive] = rules()
+    const [method, uri] = expensive.Statement.RateBasedStatement.ScopeDownStatement.AndStatement.Statements
+    const patterns: string[] = one('AWS::WAFv2::RegexPatternSet').props.RegularExpressionList
+    const request = { method: 'GET', path: '/api/audit/status' }
+    const methodMatches = request.method === method.ByteMatchStatement.SearchString
+    const pathMatches = patterns.some((r) => new RegExp(r).test(request.path))
+    expect(pathMatches).toBe(true)
+    expect(methodMatches).toBe(false)
+    expect(uri.RegexPatternSetReferenceStatement).toBeDefined()
   })
 })

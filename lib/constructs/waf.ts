@@ -11,6 +11,13 @@ export interface FirewallProps {
 
 const WINDOW_SECONDS = 300
 const NO_TRANSFORM = [{ priority: 0, type: 'NONE' }]
+// The path is decoded, normalized, and lowercased before the regexes run, so /MCP, /mcp/, and
+// /%6Dcp cannot slip past them. The patterns in apps.ts are lowercase for this reason.
+const PATH_TRANSFORMS = [
+  { priority: 0, type: 'URL_DECODE' },
+  { priority: 1, type: 'NORMALIZE_PATH' },
+  { priority: 2, type: 'LOWERCASE' },
+]
 
 // Three rate limits per address, no managed rule groups, and no WAF logging (cost).
 export class Firewall extends Construct {
@@ -79,7 +86,7 @@ export class Firewall extends Construct {
                 regexPatternSetReferenceStatement: {
                   arn: expensive.attrArn,
                   fieldToMatch: { uriPath: {} },
-                  textTransformations: NO_TRANSFORM,
+                  textTransformations: PATH_TRANSFORMS,
                 },
               },
               notAnthropic,

@@ -90,6 +90,35 @@ describe('LongLivedStack', () => {
     t.hasResourceProperties('AWS::SSM::Parameter', { Name: PARAM.dataVolumeId, Type: 'String' })
   })
 
+  it('alarms when a snapshot fails, and says when it clears', () => {
+    const t = build()
+    const [policyId] = Object.keys(t.findResources('AWS::DLM::LifecyclePolicy'))
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'portfolio-data-snapshot-failed',
+      Namespace: 'AWS/EBS',
+      MetricName: 'SnapshotsCreateFailed',
+      Dimensions: [{ Name: 'DLMPolicyId', Value: { Ref: policyId } }],
+      Statistic: 'Sum',
+      Period: 3600,
+      Threshold: 0,
+      ComparisonOperator: 'GreaterThanThreshold',
+      EvaluationPeriods: 1,
+      TreatMissingData: 'notBreaching',
+    })
+    const params = t.toJSON().Parameters as Record<string, { Default?: string }>
+    const alertsParam = Object.keys(params).find((k) => params[k].Default === PARAM.alertsTopicArn) as string
+    expect(alertsParam).toBeDefined()
+    const [alarm] = Object.values(t.findResources('AWS::CloudWatch::Alarm')) as any[]
+    expect(alarm.Properties.AlarmActions).toEqual([{ Ref: alertsParam }])
+    expect(alarm.Properties.OKActions).toEqual([{ Ref: alertsParam }])
+  })
+
+  it('keeps every log group at 14 days', () => {
+    const groups = Object.values(build().findResources('AWS::Logs::LogGroup')) as any[]
+    expect(groups.length).toBeGreaterThan(0)
+    for (const g of groups) expect(g.Properties.RetentionInDays).toBe(14)
+  })
+
   it('creates no CloudFormation exports', () => {
     const outputs = (build().toJSON().Outputs ?? {}) as Record<string, { Export?: unknown }>
     expect(Object.values(outputs).filter((o) => o.Export)).toEqual([])

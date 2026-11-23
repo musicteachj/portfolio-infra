@@ -41,8 +41,8 @@ export class AppSlot extends Construct {
     const stack = cdk.Stack.of(this)
 
     // The name is fixed and the stack is rebuildable, so RETAIN would make a rebuild fail with
-    // "already exists". Each app's CI rebuilds the images. emptyOnDelete adds a small custom-resource
-    // Lambda that empties the repository before CloudFormation deletes it.
+    // "already exists". Each app's CI rebuilds the images. emptyOnDelete sets the native EmptyOnDelete
+    // property, so CloudFormation empties the repository before it deletes it.
     this.repository = new ecr.Repository(this, 'Repository', {
       repositoryName: `portfolio/${slug}`,
       imageScanOnPush: true,

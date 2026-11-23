@@ -133,21 +133,29 @@ describe('Server', () => {
         ':iam::aws:policy/CloudWatchAgentServerPolicy',
       ].sort(),
     )
-    // No inline policy is attached to the server's own role (the Postgres execution role has one).
+    // The server's own role has exactly one inline statement: a Deny on reading app parameters.
     const serverRoleId = Object.entries(t.findResources('AWS::IAM::Role')).find(([, r]) =>
       JSON.stringify(r.Properties.AssumeRolePolicyDocument).includes('ec2.amazonaws.com'),
     )?.[0]
     expect(serverRoleId).toBeDefined()
-    for (const p of Object.values(t.findResources('AWS::IAM::Policy'))) {
-      expect(JSON.stringify(p.Properties.Roles)).not.toContain(String(serverRoleId))
-    }
+    const own = Object.values(t.findResources('AWS::IAM::Policy')).filter((p) =>
+      JSON.stringify(p.Properties.Roles).includes(String(serverRoleId)),
+    )
+    expect(own).toHaveLength(1)
+    expect(own[0].Properties.PolicyDocument.Statement).toEqual([
+      {
+        Effect: 'Deny',
+        Action: ['ssm:GetParameter', 'ssm:GetParameters', 'ssm:GetParametersByPath', 'ssm:GetParameterHistory'],
+        Resource: { 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, ':ssm:us-east-1:111111111111:parameter/portfolio/*']] },
+      },
+    ])
   })
 
   it('alarms on the server', () => {
     const t = build()
-    // Five server alarms, the four silent no-healthy-host alarms (see app-slot.test.ts),
+    // Six server alarms, the four silent no-healthy-host alarms (see app-slot.test.ts),
     // and the two job and load balancer alarms (see apps-stack.test.ts).
-    t.resourceCountIs('AWS::CloudWatch::Alarm', 11)
+    t.resourceCountIs('AWS::CloudWatch::Alarm', 12)
     alarmWith(t, 'StatusCheckFailed_System', {
       Namespace: 'AWS/EC2',
       Statistic: 'Maximum',
@@ -194,12 +202,27 @@ describe('Server', () => {
         { Name: 'path', Value: '/data' },
       ]),
     })
+    alarmWith(t, 'disk_used_percent', {
+      AlarmName: 'portfolio-server-root-disk-high',
+      Namespace: 'CWAgent',
+      Period: 300,
+      EvaluationPeriods: 2,
+      DatapointsToAlarm: 2,
+      Threshold: 80,
+      ComparisonOperator: 'GreaterThanThreshold',
+      TreatMissingData: 'notBreaching',
+      Dimensions: Match.arrayEquals([
+        { Name: 'InstanceId', Value: Match.anyValue() },
+        { Name: 'fstype', Value: 'xfs' },
+        { Name: 'path', Value: '/' },
+      ]),
+    })
     const params = t.toJSON().Parameters as Record<string, { Default?: string }>
     const alertsParam = Object.keys(params).find((k) => params[k].Default === PARAM.alertsTopicArn) as string
     const all = Object.values(t.findResources('AWS::CloudWatch::Alarm')).filter(
       (a) => /^portfolio-server-/.test(String(a.Properties.AlarmName)),
     )
-    expect(all).toHaveLength(5)
+    expect(all).toHaveLength(6)
     const actionsOf = (name: string) =>
       JSON.stringify(all.find((a) => a.Properties.MetricName === name)?.Properties.AlarmActions)
     expect(actionsOf('StatusCheckFailed_System')).toMatch(/arn:.*automate:.*ec2:recover/)
@@ -207,8 +230,9 @@ describe('Server', () => {
     for (const a of all) {
       expect(a.Properties.AlarmName).toMatch(/^portfolio-server-/)
       expect(JSON.stringify(a.Properties.AlarmActions)).toContain(alertsParam)
+      expect(JSON.stringify(a.Properties.OKActions)).toContain(alertsParam)
     }
-    const disk = all.find((a) => a.Properties.MetricName === 'disk_used_percent')
+    const disk = all.find((a) => a.Properties.AlarmName === 'portfolio-server-data-disk-high')
     expect(disk?.Properties.Dimensions).toHaveLength(3)
   })
 })

@@ -1,9 +1,12 @@
 import * as cdk from 'aws-cdk-lib'
 import * as acm from 'aws-cdk-lib/aws-certificatemanager'
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch'
+import * as actions from 'aws-cdk-lib/aws-cloudwatch-actions'
 import * as dlm from 'aws-cdk-lib/aws-dlm'
 import * as ec2 from 'aws-cdk-lib/aws-ec2'
 import * as iam from 'aws-cdk-lib/aws-iam'
 import * as route53 from 'aws-cdk-lib/aws-route53'
+import * as sns from 'aws-cdk-lib/aws-sns'
 import * as ssm from 'aws-cdk-lib/aws-ssm'
 import type { Construct } from 'constructs'
 import { APPS, type AppSpec } from './apps'
@@ -57,7 +60,7 @@ export class LongLivedStack extends cdk.Stack {
         iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSDataLifecycleManagerServiceRole'),
       ],
     })
-    new dlm.CfnLifecyclePolicy(this, 'DailySnapshots', {
+    const snapshotPolicy = new dlm.CfnLifecyclePolicy(this, 'DailySnapshots', {
       description: 'Daily snapshots of the portfolio data volume keep 7',
       state: 'ENABLED',
       executionRoleArn: dlmRole.roleArn,
@@ -74,6 +77,31 @@ export class LongLivedStack extends cdk.Stack {
         ],
       },
     })
+
+    // Baseline deploys first, so the alerts topic parameter exists.
+    const alerts = sns.Topic.fromTopicArn(
+      this,
+      'Alerts',
+      ssm.StringParameter.valueForStringParameter(this, PARAM.alertsTopicArn),
+    )
+    const snapshotAlarm = new cloudwatch.Alarm(this, 'SnapshotFailedAlarm', {
+      alarmName: 'portfolio-data-snapshot-failed',
+      alarmDescription: 'A daily snapshot of the data volume failed',
+      metric: new cloudwatch.Metric({
+        namespace: 'AWS/EBS',
+        metricName: 'SnapshotsCreateFailed',
+        dimensionsMap: { DLMPolicyId: snapshotPolicy.ref },
+        statistic: 'Sum',
+        period: cdk.Duration.hours(1),
+      }),
+      threshold: 0,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      datapointsToAlarm: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    })
+    snapshotAlarm.addAlarmAction(new actions.SnsAction(alerts))
+    snapshotAlarm.addOkAction(new actions.SnsAction(alerts))
 
     new ssm.StringParameter(this, 'CertificateArnParam', {
       parameterName: PARAM.certificateArn,

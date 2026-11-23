@@ -237,8 +237,8 @@ Claude runs every command it can, each AWS change after James's OK. James does t
 What the script does, in order:
 1. Writes `ECS_CLUSTER=<clusterName>`, `ECS_ENABLE_TASK_IAM_ROLE=true`, `ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true`, `ECS_CONTAINER_STOP_TIMEOUT=120s` to `/etc/ecs/ecs.config`.
 2. Waits up to 300 s for `/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_<volume id without the dash>` (the attachment can lag the instance).
-3. **Formats only an empty device:** `blkid <dev> || mkfs.xfs -L portfolio-data <dev>`.
-4. Adds `LABEL=portfolio-data /data xfs defaults,nofail 0 2` to `/etc/fstab` once (guarded by `grep -q`), then `mount -a`.
+3. **Formats only an empty device:** `blkid <dev> || mkfs.xfs -L pfolio-data <dev>`.
+4. Adds `LABEL=pfolio-data /data xfs defaults,nofail 0 2` to `/etc/fstab` once (guarded by `grep -q`), then `mount -a`.
 5. Creates `/data/postgres` (owner `999:999`, mode `700`), and `/data/folio/storage` and `/data/folio/chroma` (owner `10001:10001`).
 6. Creates a 2 GiB `/swapfile` once (mode `600`, `mkswap`, `swapon`, an fstab line).
 7. Installs a systemd unit `block-imds-from-containers.service` (`After=docker.service`, `WantedBy=multi-user.target`). It runs `iptables -C DOCKER-USER -i docker+ -d 169.254.169.254/32 -j DROP || iptables -I DOCKER-USER 1 -i docker+ -d 169.254.169.254/32 -j DROP`. It's enabled and started. The ECS credential address `169.254.170.2` is left alone.
@@ -247,7 +247,7 @@ What the script does, in order:
 - [x] **Step 1: Write the failing tests:**
   - `'joins the cluster with task roles on'`: contains `ECS_CLUSTER=portfolio` and `ECS_ENABLE_TASK_IAM_ROLE=true`.
   - `'never formats a volume that already has a filesystem'`: the `mkfs.xfs` line also contains `blkid` and `||`, and no line runs `mkfs` unguarded.
-  - `'mounts /data by label with nofail'`: contains `LABEL=portfolio-data /data xfs defaults,nofail`.
+  - `'mounts /data by label with nofail'`: contains `LABEL=pfolio-data /data xfs defaults,nofail`.
   - `'adds the fstab and swap lines only once'`: both appends are guarded by `grep -q`.
   - `'gives the stateful apps their own folders'`: contains `chown 999:999 /data/postgres` and `chown -R 10001:10001 /data/folio`.
   - `'keeps containers away from the instance metadata, not from task credentials'`: contains `-d 169.254.169.254/32 -j DROP`, and no line mentions `169.254.170.2`.
@@ -421,7 +421,7 @@ The service is `ecs.CfnService`, named `postgres`, `LaunchType: 'EC2'`, `Desired
 - [x] **Step 2:** Run them. Expected: FAIL.
 - [x] **Step 3:** Implement.
 - [x] **Step 4:** Run everything: `npm test`, `npm run typecheck`, `ALERT_EMAIL=test@example.com npm run synth`. Expected: PASS.
-- [ ] **Step 5: Stop (commit):** `feat: alerts for failed scheduled jobs and load balancer errors`.
+- [x] **Step 5: Stop (commit):** `feat: alerts for failed scheduled jobs and load balancer errors`.
 - [ ] **Step 6: PR checkpoint.** If the repo is on GitHub (Task 1 Step 7), stop for James's OK to push the branch and open a PR into `main`, and suggest a review before merging.
 
 ---

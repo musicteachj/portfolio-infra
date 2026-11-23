@@ -47,11 +47,12 @@ describe('AppsStack', () => {
     const alarms = Object.values(t.findResources('AWS::CloudWatch::Alarm')).filter(
       (a: any) => !String(a.Properties.AlarmName).endsWith('-no-healthy-host'),
     )
-    expect(alarms.length).toBe(7)
+    expect(alarms.length).toBe(8)
     const params = t.toJSON().Parameters as Record<string, { Default?: string }>
     const alertsParam = Object.keys(params).find((k) => params[k].Default === PARAM.alertsTopicArn) as string
     for (const a of alarms) {
       expect(JSON.stringify(a.Properties.AlarmActions)).toContain(alertsParam)
+      expect(JSON.stringify(a.Properties.OKActions)).toContain(alertsParam)
     }
     expect(alertsParam).toBeDefined()
   })
@@ -86,9 +87,26 @@ describe('AppsStack', () => {
       EventPattern: {
         source: ['aws.ecs'],
         'detail-type': ['ECS Task State Change'],
-        detail: { group: ['scheduled'], stopCode: ['TaskFailedToStart'] },
+        detail: { group: ['scheduled'], lastStatus: ['STOPPED'], stopCode: ['TaskFailedToStart'] },
       },
     })
+  })
+
+  it('tells James when PostgreSQL stops (a deploy sends one too)', () => {
+    const { t } = build()
+    t.hasResourceProperties('AWS::Events::Rule', {
+      Name: 'portfolio-postgres-stopped',
+      EventPattern: {
+        source: ['aws.ecs'],
+        'detail-type': ['ECS Task State Change'],
+        detail: { clusterArn: Match.anyValue(), group: ['service:postgres'], lastStatus: ['STOPPED'] },
+      },
+      Targets: Match.arrayWith([Match.objectLike({ Arn: Match.anyValue(), InputTransformer: Match.anyValue() })]),
+    })
+    const [rule] = Object.values(t.findResources('AWS::Events::Rule', { Properties: { Name: 'portfolio-postgres-stopped' } }))
+    const text = JSON.stringify((rule as any).Properties.Targets[0].InputTransformer)
+    for (const f of ['taskDefinitionArn', 'stoppedReason', 'stopCode', 'containers[0].exitCode']) expect(text).toContain(f)
+    expect(text).toContain('Exit code of the first container')
   })
 
   it('and when the scheduler cannot launch it', () => {
@@ -130,13 +148,14 @@ describe('AppsStack', () => {
     const { t } = build()
     const params = t.toJSON().Parameters as Record<string, { Default?: string }>
     const alertsParam = Object.keys(params).find((k) => params[k].Default === PARAM.alertsTopicArn) as string
-    for (const name of ['portfolio-scheduled-job-failed', 'portfolio-scheduled-job-failed-to-start']) {
+    for (const name of ['portfolio-scheduled-job-failed', 'portfolio-scheduled-job-failed-to-start', 'portfolio-postgres-stopped']) {
       const [rule] = Object.values(t.findResources('AWS::Events::Rule', { Properties: { Name: name } }))
       expect(JSON.stringify((rule as any).Properties.Targets[0].Arn)).toContain(alertsParam)
     }
     for (const name of ['portfolio-jobs-target-errors', 'portfolio-alb-5xx']) {
       const [alarm] = Object.values(t.findResources('AWS::CloudWatch::Alarm', { Properties: { AlarmName: name } }))
       expect(JSON.stringify((alarm as any).Properties.AlarmActions)).toContain(alertsParam)
+      expect(JSON.stringify((alarm as any).Properties.OKActions)).toContain(alertsParam)
     }
   })
 

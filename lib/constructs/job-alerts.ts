@@ -43,7 +43,7 @@ export class JobAlerts extends Construct {
           `Task: ${events.EventField.fromPath('$.detail.taskArn')}`,
           `Stop code: ${events.EventField.fromPath('$.detail.stopCode')}`,
           `Reason: ${events.EventField.fromPath('$.detail.stoppedReason')}`,
-          `Container exit codes (first container): ${events.EventField.fromPath('$.detail.containers[0].exitCode')}`,
+          `Exit code of the first container: ${events.EventField.fromPath('$.detail.containers[0].exitCode')}`,
           `Time: ${events.EventField.fromPath('$.time')}`,
         ].join('\n'),
       )
@@ -76,21 +76,44 @@ export class JobAlerts extends Construct {
         detail: {
           clusterArn: [cluster.clusterArn],
           group: [SCHEDULED_TASK_GROUP],
+          lastStatus: ['STOPPED'],
           stopCode: ['TaskFailedToStart'],
         },
       },
       targets: [new targets.SnsTopic(alerts, { message: message('A scheduled job could not start.') })],
     })
 
+    // PostgreSQL runs as the ECS service `postgres`, so its tasks are in the group `service:postgres`.
+    // Any stop sends one email, and that includes a deploy: deploys stop the old task and then start
+    // the new one (stop-then-start), so expect one email per deploy of PostgreSQL.
+    const postgresStopped = new events.Rule(this, 'PostgresStopped', {
+      ruleName: 'portfolio-postgres-stopped',
+      description: 'The PostgreSQL task stopped',
+      eventPattern: {
+        ...common,
+        detail: {
+          clusterArn: [cluster.clusterArn],
+          group: ['service:postgres'],
+          lastStatus: ['STOPPED'],
+        },
+      },
+      targets: [new targets.SnsTopic(alerts, { message: message('The PostgreSQL task stopped. A deploy also sends this, because it stops the old task before it starts the new one.') })],
+    })
+
     // The topic is imported by a token ARN, so its environment cannot be resolved. The topic is in
     // this account and region, so the warning does not apply.
-    for (const rule of [failed, failedToStart]) {
+    for (const rule of [failed, failedToStart, postgresStopped]) {
       cdk.Annotations.of(rule).acknowledgeWarning('@aws-cdk/aws-events:ruleUnresolvedEnvironment')
     }
 
     new scheduler.CfnScheduleGroup(this, 'ScheduleGroup', { name: SCHEDULE_GROUP_NAME })
 
-    new cloudwatch.Alarm(this, 'TargetErrors', {
+    const withActions = (alarm: cloudwatch.Alarm) => {
+      alarm.addAlarmAction(topic)
+      alarm.addOkAction(topic)
+    }
+
+    withActions(new cloudwatch.Alarm(this, 'TargetErrors', {
       alarmName: 'portfolio-jobs-target-errors',
       alarmDescription: 'The scheduler could not launch a scheduled job',
       metric: new cloudwatch.Metric({
@@ -105,9 +128,9 @@ export class JobAlerts extends Construct {
       evaluationPeriods: 1,
       datapointsToAlarm: 1,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-    }).addAlarmAction(topic)
+    }))
 
-    new cloudwatch.Alarm(this, 'Alb5xx', {
+    withActions(new cloudwatch.Alarm(this, 'Alb5xx', {
       alarmName: 'portfolio-alb-5xx',
       alarmDescription: 'The load balancer itself is returning 5xx errors',
       metric: alb.metrics.httpCodeElb(elbv2.HttpCodeElb.ELB_5XX_COUNT, {
@@ -119,6 +142,6 @@ export class JobAlerts extends Construct {
       evaluationPeriods: 2,
       datapointsToAlarm: 2,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-    }).addAlarmAction(topic)
+    }))
   }
 }

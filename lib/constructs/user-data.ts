@@ -23,6 +23,9 @@ export const cloudWatchAgentConfig = {
   },
 }
 
+// XFS labels hold at most 12 characters, so this must stay short.
+export const DATA_VOLUME_LABEL = 'pfolio-data'
+
 export const DATA_MOUNTED_ATTRIBUTE = 'data-mounted'
 export const DATA_MOUNTED_VALUE = 'true'
 const ATTR_LINE = `ECS_INSTANCE_ATTRIBUTES=${JSON.stringify({ [DATA_MOUNTED_ATTRIBUTE]: DATA_MOUNTED_VALUE })}`
@@ -53,6 +56,7 @@ export function bootScript(opts: BootScriptOptions): string[] {
     "cat > /etc/systemd/system/block-imds-from-containers.service <<'IMDSEOF'",
     '[Unit]',
     'Description=Block containers from the EC2 instance metadata service',
+    'Before=ecs.service',
     'After=docker.service',
     'Requires=docker.service',
     '',
@@ -75,9 +79,9 @@ export function bootScript(opts: BootScriptOptions): string[] {
     'if [ -e "$DEV" ]; then',
     // blkid -p exits 2 only when no signature is found: that is the one case where we format.
     '  rc=0; blkid -p "$DEV" >/dev/null 2>&1 || rc=$?',
-    '  if [ "$rc" -eq 2 ]; then mkfs.xfs -L portfolio-data "$DEV"; udevadm settle; fi',
+    `  if [ "$rc" -eq 2 ]; then mkfs.xfs -L ${DATA_VOLUME_LABEL} "$DEV"; udevadm settle; fi`,
     '  if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then',
-    "    grep -q 'LABEL=portfolio-data' /etc/fstab || echo 'LABEL=portfolio-data /data xfs defaults,nofail 0 2' >> /etc/fstab",
+    `    grep -q 'LABEL=${DATA_VOLUME_LABEL}' /etc/fstab || echo 'LABEL=${DATA_VOLUME_LABEL} /data xfs defaults,nofail 0 2' >> /etc/fstab`,
     '    mkdir -p /data',
     '    mountpoint -q /data || mount /data || true',
     '    if mountpoint -q /data; then',
@@ -88,7 +92,7 @@ export function bootScript(opts: BootScriptOptions): string[] {
     '      chown -R 10001:10001 /data/folio',
     // Only now may stateful tasks be placed here. The ECS agent may already be running, so restart it.
     `      grep -q '${DATA_MOUNTED_ATTRIBUTE}' /etc/ecs/ecs.config || echo '${ATTR_LINE}' >> /etc/ecs/ecs.config`,
-    '      systemctl try-restart ecs --no-block',
+    '      systemctl try-restart ecs --no-block || true',
     '    else',
     '      echo "ERROR: /data is not a mount point; skipping data folders and the data-mounted attribute" >&2',
     '    fi',

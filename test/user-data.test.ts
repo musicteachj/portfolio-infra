@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
-import { DATA_MOUNTED_ATTRIBUTE, DATA_MOUNTED_VALUE, bootScript, cloudWatchAgentConfig } from '../lib/constructs/user-data'
+import { DATA_MOUNTED_ATTRIBUTE, DATA_VOLUME_LABEL, DATA_MOUNTED_VALUE, bootScript, cloudWatchAgentConfig } from '../lib/constructs/user-data'
 
 const opts = { clusterName: 'portfolio', dataVolumeId: 'vol-0123456789abcdef0', region: 'us-east-1' }
 const lines = bootScript(opts)
@@ -72,7 +72,7 @@ describe('bootScript', () => {
     expect(attr).toBeLessThan(elseIdx)
     expect(lines[attr]).toContain('grep -q')
     expect(lines[attr]).toContain('ECS_INSTANCE_ATTRIBUTES=')
-    expect(lines[attr + 1]).toContain('systemctl try-restart ecs --no-block')
+    expect(lines[attr + 1]).toContain('systemctl try-restart ecs --no-block || true')
     // The base config written at the start has no attribute line.
     const eof = lines.indexOf('ECSEOF')
     expect(lines.slice(0, eof).join('\n')).not.toContain('ECS_INSTANCE_ATTRIBUTES')
@@ -104,8 +104,29 @@ describe('bootScript', () => {
   })
 
   it('mounts /data by label with nofail', () => {
-    expect(script).toContain('LABEL=portfolio-data /data xfs defaults,nofail 0 2')
-      })
+    expect(script).toContain('LABEL=pfolio-data /data xfs defaults,nofail 0 2')
+    expect(script).toContain("grep -q 'LABEL=pfolio-data' /etc/fstab")
+    expect(script).not.toContain('portfolio-data')
+  })
+
+  it('uses an XFS label of at most 12 characters, the same one in mkfs and fstab', () => {
+    const label = /mkfs\.xfs -L (\S+) /.exec(script)![1]
+    expect(label).toBe(DATA_VOLUME_LABEL)
+    expect(label.length).toBeLessThanOrEqual(12)
+    expect(script).toContain(`LABEL=${label} /data xfs`)
+  })
+
+  it('starts the metadata block before the ECS agent', () => {
+    const unit = lines.findIndex((l) => l === '[Unit]')
+    const service = lines.findIndex((l, i) => i > unit && l === '[Service]')
+    expect(lines.slice(unit, service)).toContain('Before=ecs.service')
+  })
+
+  it('never lets a missing ecs unit abort the script', () => {
+    expect(lines.filter((l) => l.includes('systemctl try-restart ecs'))).toEqual([
+      '      systemctl try-restart ecs --no-block || true',
+    ])
+  })
 
   it('adds the fstab and swap lines only once', () => {
     const fstab = lines.filter((l) => l.includes('>> /etc/fstab'))

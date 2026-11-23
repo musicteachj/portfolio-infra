@@ -1,7 +1,7 @@
 import * as cdk from 'aws-cdk-lib'
 import * as acm from 'aws-cdk-lib/aws-certificatemanager'
 import { Match, Template } from 'aws-cdk-lib/assertions'
-import { beforeAll, describe, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { APPS } from '../lib/apps'
 import { FallbackSite } from '../lib/constructs/fallback-site'
 import { PARAM } from '../lib/shared-params'
@@ -73,6 +73,18 @@ describe('FallbackSite', () => {
 
   it('deploys the pages and invalidates the cache', () => {
     t.hasResourceProperties('Custom::CDKBucketDeployment', { DistributionPaths: ['/*'] })
+  })
+
+  it('keeps the deployment Lambda logs for 14 days and has no default root object', () => {
+    const groups = Object.values(t.findResources('AWS::Logs::LogGroup')) as any[]
+    expect(groups.length).toBeGreaterThan(0)
+    for (const g of groups) expect(g.Properties.RetentionInDays).toBe(14)
+    const [bd] = Object.values(t.findResources('Custom::CDKBucketDeployment')) as any[]
+    expect(bd.Properties.DestinationBucketName).toBeDefined()
+    const [fn] = Object.values(t.findResources('AWS::Lambda::Function', { Properties: { Handler: 'index.handler' } })) as any[]
+    expect(JSON.stringify(fn.Properties.LoggingConfig)).toContain('LogGroup')
+    const [dist] = Object.values(t.findResources('AWS::CloudFront::Distribution')) as any[]
+    expect(dist.Properties.DistributionConfig.DefaultRootObject).toBeUndefined()
   })
 
   it('publishes its domain', () => {
