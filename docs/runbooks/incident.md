@@ -94,7 +94,7 @@ health checks.
 1. Read the failing check in the Actions log.
 2. Find the last good web revision. Do not take the second-newest: a revision registered by a
    deploy whose setup failed never served. The last good one has an image tag starting with the
-   SHA of the last `main` commit whose Actions run was green (tags are `<sha>-<run_id>`). List the
+   SHA of the last `main` commit whose Actions run was green (tags are `<sha>-<run_id>-<run_attempt>`). List the
    candidates, then check each:
    ```sh
    aws ecs list-task-definitions --family-prefix <slug>-web --sort DESC --max-items 5

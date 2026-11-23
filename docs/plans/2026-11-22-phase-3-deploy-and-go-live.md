@@ -81,7 +81,7 @@
   1. `actions/checkout`
   2. `aws-actions/configure-aws-credentials` with `role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/<slug>-deploy`, region `us-east-1`
   3. `aws-actions/amazon-ecr-login`
-  4. `docker buildx build --platform linux/amd64 --push -t <registry>/portfolio/<slug>:${{ github.sha }} .`
+  4. `docker buildx build --platform linux/amd64 --push -t <registry>/portfolio/<slug>:${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }} .` (a unique tag per run and attempt: the ECR repositories are mutable, so a rebuild by hand or a re-run must never overwrite the image an older revision names; changed 2026-11-23 in Packwright's review). The deploy job also sets `timeout-minutes: 45` (the OIDC session lasts 1 hour).
   5. `deploy/deploy.sh <that image>` with `ALB_DNS_NAME: ${{ vars.ALB_DNS_NAME }}` and `TARGET_GROUP_ARN: ${{ vars.TARGET_GROUP_ARN }}`
 
 **Repo settings** (Claude, with OK):
@@ -181,7 +181,7 @@
 - [x] **Step 2:** Run it. Expected: FAIL.
 - [x] **Step 3:** Implement the files and the CI `deploy` job per the deploy contract.
 - [x] **Step 4:** Run the repo's full checks and `actionlint` on the workflow. Expected: PASS. (2026-11-23: 19 deploy tests, full suite 3356, actionlint 1.7.12 and shellcheck 0.11.0 clean.)
-- [ ] **Step 5: Stop (commit, then push and PR into `dev`, each with OK).** Tell James the PR number for review. (2026-11-23: waiting on James: `/code-review medium` findings to triage first.)
+- [x] **Step 5: Stop (commit, then push and PR into `dev`, each with OK).** Tell James the PR number for review. (2026-11-23: Packwright PR #128 into `dev`, commit d09ad3f, after a task review and two `/code-review medium` passes; 27 deploy tests, full suite 3364.)
 
 ---
 
