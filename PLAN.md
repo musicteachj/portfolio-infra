@@ -234,7 +234,9 @@ After the rewrite has launched, enable each "Live demo" link in `my-portfolio/ap
 - [x] Check the portfolio AWS key (Phase 0). Done 2026-11-22.
 - [ ] MFA everywhere, plus the registrar lock (Phase 0). AWS root, its email and GitHub done 2026-11-22; the rest before go-live.
 - [x] Apply for Unsplash production access (Phase 0). Applied 2026-11-21; waiting on review.
-- [ ] Set the Anthropic organization spend limit (Phase 2).
+- [x] Set the Anthropic organization spend limit (Phase 2). Done 2026-11-23: workspace limits and alerts set, all on global routing; organization limit $200 for November.
+- [ ] On 2026-12-01, lower the Anthropic organization limit to $70 (notifications about $50 and $65).
+- [ ] Before each app goes live: move local development to a key in the Anthropic `dev` workspace, then disable the old key in that app's workspace.
 - [ ] Decide on GuardDuty after its 30-day trial (after Phase 2).
 - [ ] Re-record videos after deployment (after Phase 3). This includes Open Door's walkthrough, which still describes the old stale-card behavior.
 

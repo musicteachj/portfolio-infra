@@ -495,6 +495,8 @@ Every step here changes AWS. For each stack: run `npx cdk diff <Stack> --profile
     - An API key per workspace, typed into `/portfolio/<slug>/ANTHROPIC_API_KEY`.
     - The organization spend limit.
     - Each workspace's default inference region is **global** (the PLAN.md note).
+
+    **Anthropic result (2026-11-23, James):** the four existing app workspaces are the production workspaces: `open-door` ($22, alerts $10 and $18), `packwright`, `smart-resume-builder` (Resume IQ), and `brand-content-studio` (Folio) ($12 each, alerts $5 and $9). A new `dev` workspace ($10) carries local development and paid runs. All five default to **Global routing**. Auto-reload is off. The organization limit is **$200 for November** (about $62 was already spent on development this month), with a notification at $180; lower it to **$70** (notifications about $50 and $65) on 2026-12-01. API keys are created per app at its Phase 3 go-live, not now. Before then, James moves local development to a `dev` key and disables the old key in each app workspace.
   - **Cloudflare:** one Turnstile site for the four hostnames. Its site key and secret go into each app's parameters, named as in `docs/secrets.md`.
   - **MongoDB Atlas:**
     - Remove old database users and network entries.
