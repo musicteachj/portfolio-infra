@@ -37,7 +37,14 @@ describe('Postgres', () => {
       DeploymentConfiguration: {
         MinimumHealthyPercent: 0,
         MaximumPercent: 100,
-        DeploymentCircuitBreaker: { Enable: true, Rollback: true },
+      },
+    })
+  })
+
+  it('waits for the server to join instead of tripping a circuit breaker', () => {
+    t.hasResourceProperties('AWS::ECS::Service', {
+      DeploymentConfiguration: {
+        DeploymentCircuitBreaker: { Enable: false, Rollback: false },
       },
     })
   })
