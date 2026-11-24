@@ -3,6 +3,10 @@ export type AppSlug = 'opendoor' | 'packwright' | 'resumeiq' | 'folio'
 export interface AppSpec {
   slug: AppSlug
   repo: string // GitHub repo, owner/name
+  // GitHub's numeric repo ID. The deploy role trusts GitHub's immutable OIDC subject, which names
+  // the repo by ID, so a renamed or deleted-and-recreated repo can never inherit the role. A
+  // recreated repo gets a new ID, and this value must be updated before it can deploy.
+  repoId: number
   host: string // full hostname
   containerPort: number
   livenessPath: string // target group health check
@@ -26,6 +30,7 @@ export const APPS: readonly AppSpec[] = [
   {
     slug: 'opendoor',
     repo: 'musicteachj/open-door',
+    repoId: 1396637807,
     host: `opendoor.${DOMAIN}`,
     containerPort: 8000,
     livenessPath: '/api/v1/health/live',
@@ -39,6 +44,7 @@ export const APPS: readonly AppSpec[] = [
   {
     slug: 'packwright',
     repo: 'musicteachj/packwright',
+    repoId: 1341196483,
     host: `packwright.${DOMAIN}`,
     containerPort: 3000,
     livenessPath: '/health/live',
@@ -52,6 +58,7 @@ export const APPS: readonly AppSpec[] = [
   {
     slug: 'resumeiq',
     repo: 'musicteachj/smart-resume-builder',
+    repoId: 1107835365,
     host: `resumeiq.${DOMAIN}`,
     containerPort: 8000,
     livenessPath: '/health',
@@ -65,6 +72,7 @@ export const APPS: readonly AppSpec[] = [
   {
     slug: 'folio',
     repo: 'musicteachj/brand-content-studio',
+    repoId: 1277403684,
     host: `folio.${DOMAIN}`,
     containerPort: 8000,
     livenessPath: '/api/health/live',

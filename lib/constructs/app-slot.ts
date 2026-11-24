@@ -10,6 +10,7 @@ import * as logs from 'aws-cdk-lib/aws-logs'
 import * as sns from 'aws-cdk-lib/aws-sns'
 import { Construct } from 'constructs'
 import type { AppSpec } from '../apps'
+import { CONFIG } from '../config'
 
 const GITHUB_OIDC_HOST = 'token.actions.githubusercontent.com'
 
@@ -91,12 +92,14 @@ export class AppSlot extends Construct {
     // The app's own identity at runtime: no AWS permissions at all.
     this.taskRole = new iam.Role(this, 'TaskRole', { roleName: `${slug}-task`, assumedBy: ecsTasks })
 
+    // GitHub's immutable subject: owner login@owner ID / repo name@repo ID.
+    const repoName = app.repo.split('/')[1]
     this.deployRole = new iam.Role(this, 'DeployRole', {
       roleName: `${slug}-deploy`,
       assumedBy: new iam.WebIdentityPrincipal(props.oidcProviderArn, {
         StringEquals: {
           [`${GITHUB_OIDC_HOST}:aud`]: 'sts.amazonaws.com',
-          [`${GITHUB_OIDC_HOST}:sub`]: `repo:${app.repo}:environment:production`,
+          [`${GITHUB_OIDC_HOST}:sub`]: `repo:${CONFIG.githubOwner}@${CONFIG.githubOwnerId}/${repoName}@${app.repoId}:environment:production`,
         },
       }),
       maxSessionDuration: cdk.Duration.hours(1),

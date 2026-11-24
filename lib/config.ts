@@ -14,6 +14,9 @@ export const CONFIG = {
   instanceType: 't3a.medium',
   vpcCidr: '10.20.0.0/16',
   githubOwner: 'musicteachj',
+  // githubOwnerId: the owner's numeric GitHub ID. The app deploy roles trust GitHub's immutable
+  // OIDC subject, which names the owner and repo by ID (see repoId in lib/apps.ts).
+  githubOwnerId: 25810138,
   portfolioBucket: 'jameslittlefield.net',
   // portfolioDistributionId: the CloudFront distribution for the portfolio site (looked up 2026-11-22).
   portfolioDistributionId: 'E1LYCW0Q332784',

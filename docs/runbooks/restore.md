@@ -105,6 +105,8 @@ observed; check `aws route53 get-health-check-status --health-check-id <id>` and
    workflow has pushed an image again: the pinned revisions point at images in a newly emptied
    repository. To make sure the schedules point at the revisions just deployed, finish this step with
    the revision check (Phase 3 plan, Task 1, Interfaces) and one more `PortfolioApps` deploy.
+   If an app's GitHub repo was deleted and recreated, it has a new repo ID: update that app's
+   `repoId` in `lib/apps.ts` and deploy `PortfolioApps` first, or its deploy role will refuse the workflow.
 8. Run the checks in `patching.md`, "After every reboot". Expect a `portfolio-server-cpu-credits-low`
    email for about 4 hours (a new instance has standard credits), then OK, and one
    `portfolio-postgres-stopped` per PostgreSQL restart.
