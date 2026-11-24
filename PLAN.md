@@ -235,6 +235,7 @@ After the rewrite has launched, enable each "Live demo" link in `my-portfolio/ap
 - [ ] MFA everywhere, plus the registrar lock (Phase 0). AWS root, its email and GitHub done 2026-11-22; the rest before go-live.
 - [x] Apply for Unsplash production access (Phase 0). Applied 2026-11-21; waiting on review.
 - [x] Set the Anthropic organization spend limit (Phase 2). Done 2026-11-23: workspace limits and alerts set, all on global routing; organization limit $200 for November.
+- [ ] Give Packwright's deploy job Open Door's head-of-main guard (plus its setup exit-code check and 12-try smoke window), in Packwright's next PR. Until then, never approve or re-run an older Packwright deploy run: it would put older code over the current release without an error (noted 2026-11-24).
 - [ ] On 2026-12-01, lower the Anthropic organization limit to $70 (notifications about $50 and $65).
 - [ ] Fix the two flaky e2e tests in `my-portfolio` (`section-nav` keyboard focus to the Contact heading; `contact` "a send in flight survives a visit..." element outside the viewport). Each failed a `main` run on 2026-11-23.
 - [ ] Before each app goes live: move local development to a key in the Anthropic `dev` workspace, then disable the old key in that app's workspace. Packwright and Open Door done 2026-11-24 (their old local keys disabled); Resume IQ and Folio to go.

@@ -92,7 +92,7 @@ The CI job sets `timeout-minutes: 55` (build, setup up to about 10 minutes, sett
   1. `actions/checkout`
   2. `aws-actions/configure-aws-credentials` with `role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/<slug>-deploy`, region `us-east-1`
   3. `aws-actions/amazon-ecr-login`
-  4. `docker buildx build --platform linux/amd64 --push -t <registry>/portfolio/<slug>:${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }} .` (a unique tag per run and attempt: the ECR repositories are mutable, so a rebuild by hand or a re-run must never overwrite the image an older revision names; changed 2026-11-23 in Packwright's review). The deploy job also sets `timeout-minutes: 45` (the OIDC session lasts 1 hour).
+  4. `docker buildx build --platform linux/amd64 --push -t <registry>/portfolio/<slug>:${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }} .` (a unique tag per run and attempt: the ECR repositories are mutable, so a rebuild by hand or a re-run must never overwrite the image an older revision names; changed 2026-11-23 in Packwright's review). The deploy job also sets `timeout-minutes: 55` (the OIDC session lasts 1 hour; the budget is in the "Learned from Packwright" block above).
   5. `deploy/deploy.sh <that image>` with `ALB_DNS_NAME: ${{ vars.ALB_DNS_NAME }}` and `TARGET_GROUP_ARN: ${{ vars.TARGET_GROUP_ARN }}`
 
 **Repo settings** (Claude, with OK):
@@ -213,7 +213,7 @@ The CI job sets `timeout-minutes: 55` (build, setup up to about 10 minutes, sett
 - [x] **Step 8:** (2026-11-24: James added the connector in claude.ai with no sign-in; a check returned its failures, the checks it did not run, and its "what is not checked" notes. It connected without `MCP_ALLOWED_ORIGINS`, so no PR was needed.)
   - Hand-test the claude.ai connector against `https://packwright.jameslittlefield.net/mcp`. A check still returns its `declined` and `whatIsNotChecked` notes. If it sends an `Origin`, set `MCP_ALLOWED_ORIGINS` through a PR.
   - Update the Packwright row in `PLAN.md`.
-  - Tick Task 18 Step 12 of Packwright's plan in its next PR.
+  - Still open: tick Task 18 Step 12 of Packwright's plan in its next PR (the connector test passed 2026-11-24).
 
 ---
 
@@ -273,7 +273,7 @@ As Task 2, with these values, all from `open-door/docs/DEPLOY.md` ("The task def
 
 ### Task 6: Resume IQ's deploy files (in `smart-resume-builder`)
 
-As Task 2, from `smart-resume-builder/docs/DEPLOYMENT.md`:
+As Task 4 (copy Open Door's `deploy.sh`, `smoke.sh` and CI `deploy` job; Task 2's test list still applies), from `smart-resume-builder/docs/DEPLOYMENT.md`:
 - **Families:**
   - `resumeiq-web`: container `resumeiq`, port 8000, 320/640, `stopTimeout` 120, user 1000.
   - `resumeiq-setup`: command `["python","manage.py","migrate","--noinput"]`.
@@ -314,7 +314,7 @@ As Task 2, from `smart-resume-builder/docs/DEPLOYMENT.md`:
 
 ### Task 8: Folio's deploy files (in `brand-content-studio`)
 
-As Task 2, from `brand-content-studio/docs/DEPLOY.md` ("ECS reference"):
+As Task 4 (copy Open Door's `deploy.sh`, `smoke.sh` and CI `deploy` job; Task 2's test list still applies), from `brand-content-studio/docs/DEPLOY.md` ("ECS reference"):
 - **`folio-web`:**
   - Container `folio`, port 8000, 512/1024, `stopTimeout` 30, user 10001.
   - Host volumes `/data/folio/storage` to `/app/storage`, and `/data/folio/chroma` to `/app/chroma`.
