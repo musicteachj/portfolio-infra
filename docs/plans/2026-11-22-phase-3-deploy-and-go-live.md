@@ -69,6 +69,15 @@
 6. Runs `deploy/smoke.sh`.
 7. Only after `smoke.sh` passes, writes each job's revision number to the String parameter `/portfolio/<slug>/<job>-revision` (`aws ssm put-parameter --overwrite`), so a failed release never leaves its revision for the next infra deploy to schedule.
 
+**Learned from Packwright's reviews and first deploys (2026-11-23 and 24): copy `packwright/deploy/deploy.sh`, `deploy.test.ts` and the CI `deploy` job as the starting point, not this list alone.** On top of steps 1 to 7 above, the shared script:
+- describes the service first and refuses a `DRAINING` service or one scaled to 0 on purpose **before any setup task runs**, so a refused deploy never migrates the database ahead of the code;
+- when the setup waiter gives up, exits 1 naming the setup task's ARN and saying not to re-run until it has stopped (the deploy roles have no `ecs:StopTask`, which cannot be scoped to one app's tasks on the shared cluster);
+- on update, also passes `service.json`'s `deploymentConfiguration`, `healthCheckGracePeriodSeconds` and `loadBalancers` (all three required in `service.json`), and **never** `desiredCount`, so a deliberate scale to 0 survives a deploy;
+- waits up to 30 minutes for the service to settle, then checks the primary deployment is the new revision (a circuit-breaker rollback must not pass as a success);
+- gives `aws` calls inside `while read` loops `</dev/null`.
+
+The CI job sets `timeout-minutes: 55` (build, setup up to about 10 minutes, settle up to 30, smoke; under the 1 hour OIDC session) and builds with `--provenance=false --sbom=false`: without them buildx pushes an image index with untagged attestation manifests, ECR's basic scan on push scans nothing, and the keep-5 lifecycle rule counts three entries per deploy. Each app supplies its own `smoke.sh`. Each repo's GitHub OIDC setting must use the immutable subject, which the deploy roles trust (PR #9).
+
 **After each app release,** run the revision check (Task 1, Interfaces) and a `PortfolioApps` deploy, so a schedule never points at an image that has aged out of ECR (each repository keeps 5 images). If the schedules are paused, check their state after the deploy (`patching.md`, "Pause and resume the scheduled jobs").
 
 **`deploy/smoke.sh`:** every request uses `curl --connect-to <host>:443:${ALB_DNS_NAME}:443 https://<host>/...`. That works before and after the DNS record exists. Each app's three checks come from its notes. Any failure exits 1.
@@ -191,14 +200,14 @@
   - SecureStrings: `MONGODB_URI` (Atlas, naming database `packwright`), `ANTHROPIC_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `AUDIT_IP_HASH_KEY` (`openssl rand -hex 32`).
   - A String: `AI_MONTHLY_BUDGET_USD` = `0`.
 - [x] **Step 2: Repo settings** (Claude, with OK): the three variables and the `production` environment (required reviewer James, `prevent_self_review` false, branch `main` only), **before Step 3's merge to `main`**. Read the environment back to confirm the reviewer. (2026-11-23: done and read back: reviewer musicteachj, `prevent_self_review` false, branch policy `main`. `/portfolio/packwright/AI_MONTHLY_BUDGET_USD` created as String `0`.)
-- [ ] **Step 3: Release** (OK): after Task 2's PR merges, fast-forward `main` to `dev` (`git push origin dev:main`, with no merge commit). The deploy job runs. Watch it to green.
-- [ ] **Step 4: First checks at budget 0:**
+- [x] **Step 3: Release** (OK): after Task 2's PR merges, fast-forward `main` to `dev` (`git push origin dev:main`, with no merge commit). The deploy job runs. Watch it to green. (2026-11-23: `main` fast-forwarded to b2ab505; the first deploy was refused at OIDC sign-in, fixed by PR #9 (immutable subjects); the re-run deployed `packwright-web:1`. Then PR #129 (`--provenance=false --sbom=false`) released as `packwright-web:2`.)
+- [x] **Step 4: First checks at budget 0:** (2026-11-23, in progress: `(production)` log line ✅; checks 1, 2, 4, 5, 7, 8 (0 critical; 6 high in Debian base packages), 9 and 10 (116.8 MiB of 768) ✅; check 3 ✅ (a phone on cellular is logged with its carrier IP); check 6 ✅ (reading is open by link by design, and every change or delete without the saving browser's edit token gets 403); the Atlas TTL index ✅ (`labeldocuments` index `updatedAt_1`, TTL 604800, checked by James); check 11 after the budget is on.)
   - The startup log line says `(production)`.
   - `db.labeldocuments.getIndexes()` on Atlas shows `expireAfterSeconds: 604800`.
   - Go-live checks 1 to 11. For check 9 (the dummy Turnstile token), use `POST /api/audit/ghs` with `X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX` and body `{}`. A 403 `bot-check` is correct, and a 400 means test keys are live.
-- [ ] **Step 5: Live switch** (OK for each): in `portfolio-infra`, set `live: true` for `packwright` (commit), deploy `PortfolioApps` (alarm actions), then `PortfolioLongLived` (the DNS pair). `dig packwright.jameslittlefield.net` resolves to the load balancer. Run go-live check 12, the failover drill.
-- [ ] **Step 6: GuardDuty's 30-day trial** (OK): `aws guardduty create-detector --enable --finding-publishing-frequency SIX_HOURS`. Note the end date in PLAN.md's to-do list.
-- [ ] **Step 7: Budget on** (OK): set `/portfolio/packwright/AI_MONTHLY_BUDGET_USD` to `10` and force a new deployment. Then go-live check 13, by James.
+- [x] **Step 5: Live switch** (OK for each): in `portfolio-infra`, set `live: true` for `packwright` (commit), deploy `PortfolioApps` (alarm actions), then `PortfolioLongLived` (the DNS pair). `dig packwright.jameslittlefield.net` resolves to the load balancer. Run go-live check 12, the failover drill. (2026-11-23: PR #10; `PortfolioApps` then `PortfolioLongLived` deployed; DNS resolves to the load balancer. Drill: at desired count 0, Route 53 failed over to the fallback page after about 4.5 minutes and the alarm reached ALARM after about 9.5; at 1, DNS returned after about 1 minute and the alarm cleared after about 3.)
+- [x] **Step 6: GuardDuty's 30-day trial** (OK): (2026-11-23: skipped by James; recorded in the design's decisions log. Not repeated for the other apps.) `aws guardduty create-detector --enable --finding-publishing-frequency SIX_HOURS`. Note the end date in PLAN.md's to-do list.
+- [x] **Step 7: Budget on** (OK): set `/portfolio/packwright/AI_MONTHLY_BUDGET_USD` to `10` and force a new deployment. Then go-live check 13, by James. (2026-11-24: local development moved to a `dev` workspace key and the old `packwright-key` disabled first; budget `10`, rolling restart, status `available: true`. Check 11 ✅ (the Turnstile widget drew and passed). Check 13 ✅ (James, one photo read: the reservation settled below its hold, and the month and day totals match it).)
 - [ ] **Step 8:**
   - Hand-test the claude.ai connector against `https://packwright.jameslittlefield.net/mcp`. A check still returns its `declined` and `whatIsNotChecked` notes. If it sends an `Origin`, set `MCP_ALLOWED_ORIGINS` through a PR.
   - Update the Packwright row in `PLAN.md`.
