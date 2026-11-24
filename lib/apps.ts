@@ -38,7 +38,7 @@ export const APPS: readonly AppSpec[] = [
     listenerPriority: 10,
     stateful: false,
     expensivePaths: ['^/api/v1/sandboxes/?$', '^/api/v1/assistant/conversations/[^/]+/turns/?$'],
-    live: false,
+    live: true, // 2026-11-24: deployed (v0.9.0), go-live checks at budget 0 passed (Phase 3 Task 5)
     jobs: [{ name: 'cleanup', memoryNote: '128 MiB' }],
   },
   {

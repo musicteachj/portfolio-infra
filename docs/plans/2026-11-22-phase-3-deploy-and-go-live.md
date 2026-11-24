@@ -78,19 +78,21 @@
 
 The CI job sets `timeout-minutes: 55` (build, setup up to about 10 minutes, settle up to 30, smoke; under the 1 hour OIDC session) and builds with `--provenance=false --sbom=false`: without them buildx pushes an image index with untagged attestation manifests, ECR's basic scan on push scans nothing, and the keep-5 lifecycle rule counts three entries per deploy. Each app supplies its own `smoke.sh`. Each repo's GitHub OIDC setting must use the immutable subject, which the deploy roles trust (PR #9).
 
+**Learned from Open Door's reviews (2026-11-24): Tasks 6 and 8 copy `open-door/deploy/deploy.sh`, `smoke.sh` and its CI `deploy` job, not Packwright's.** Open Door's copy adds, on top of Packwright's: a setup task found STOPPED after the waiter gave up is judged by its exit code (not reported as a failure); the smoke window is 12 attempts 5 seconds apart, because on a first service creation `services-stable` can return before the target is healthy; and a guard step before the AWS credentials refuses a run whose `github.sha` is not the head of `main` (a re-run or a late approval of an older run would otherwise deploy old code). Packwright's copy lacks all three (listed for its next PR).
+
 **After each app release,** run the revision check (Task 1, Interfaces) and a `PortfolioApps` deploy, so a schedule never points at an image that has aged out of ECR (each repository keeps 5 images). If the schedules are paused, check their state after the deploy (`patching.md`, "Pause and resume the scheduled jobs").
 
 **`deploy/smoke.sh`:** every request uses `curl --connect-to <host>:443:${ALB_DNS_NAME}:443 https://<host>/...`. That works before and after the DNS record exists. Each app's three checks come from its notes. Any failure exits 1.
 
 **The workflow:** a `deploy` job added at the end of the repo's existing CI workflow.
-- **Trigger:** the workflow gains `on: workflow_dispatch`, and the job has `if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')`. Its `needs` are every job in that workflow.
+- **Trigger:** the workflow gains `on: workflow_dispatch`, and the job has `if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}`. Its `needs` are every job in that workflow. The `!cancelled()` matters wherever a needed job can be skipped (a path filter): without a status function GitHub adds `success()`, and a skipped need then skips the deploy silently (found in Open Door's review, 2026-11-24). If the workflow has its own `concurrency` with `cancel-in-progress: true`, limit that to pull requests, or a run by hand on `main` cancels a running deploy, possibly mid-setup.
 - **A run by hand on `main`** (`workflow_dispatch`) redeploys the current commit with no new one. The runbooks use it for the monthly image rebuild (`docs/runbooks/patching.md`) and to re-create the services after a rebuild (`docs/runbooks/restore.md`). It still waits for the `production` approval. (Re-running an old run is not a substitute: GitHub allows re-runs only within 30 days.)
 - **Environment and permissions:** `environment: production`, `permissions: { contents: read, id-token: write }` on this job only, and `concurrency: { group: deploy-production, cancel-in-progress: false }`.
 - **Steps:** every action pinned to a commit SHA, with its version as a comment:
   1. `actions/checkout`
   2. `aws-actions/configure-aws-credentials` with `role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/<slug>-deploy`, region `us-east-1`
   3. `aws-actions/amazon-ecr-login`
-  4. `docker buildx build --platform linux/amd64 --push -t <registry>/portfolio/<slug>:${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }} .` (a unique tag per run and attempt: the ECR repositories are mutable, so a rebuild by hand or a re-run must never overwrite the image an older revision names; changed 2026-11-23 in Packwright's review). The deploy job also sets `timeout-minutes: 45` (the OIDC session lasts 1 hour).
+  4. `docker buildx build --platform linux/amd64 --push -t <registry>/portfolio/<slug>:${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }} .` (a unique tag per run and attempt: the ECR repositories are mutable, so a rebuild by hand or a re-run must never overwrite the image an older revision names; changed 2026-11-23 in Packwright's review). The deploy job also sets `timeout-minutes: 55` (the OIDC session lasts 1 hour; the budget is in the "Learned from Packwright" block above).
   5. `deploy/deploy.sh <that image>` with `ALB_DNS_NAME: ${{ vars.ALB_DNS_NAME }}` and `TARGET_GROUP_ARN: ${{ vars.TARGET_GROUP_ARN }}`
 
 **Repo settings** (Claude, with OK):
@@ -146,7 +148,7 @@ The CI job sets `timeout-minutes: 55` (build, setup up to about 10 minutes, sett
   - `'may run only its own job'`: the schedule role allows `ecs:RunTask` on `task-definition/opendoor-cleanup:*` with `ecs:cluster` equal to the cluster ARN, and `iam:PassRole` (only to `ecs-tasks.amazonaws.com`) on exactly `opendoor-execution` and `opendoor-task`; its trust names the scheduler, the account, and the schedule group ARN.
   - `'Packwright has no scheduled job'`: no schedule names `packwright`.
 - [x] **Step 2:** Run it. Expected: FAIL.
-- [ ] **Step 3:** Implement. After the first app's cleanup goes live (Task 5 Step 6), confirm in the schedule's first run that the task's `taskDefinitionArn` carries the pinned revision. Also observe once whether a placement failure (for example, no memory free) shows up as an email or as `TargetErrorCount` (unverified; the alert rules only see tasks that were created). (2026-11-23: implemented and reviewed; the first-run check waits for Task 5 Step 6.)
+- [x] **Step 3:** Implement. After the first app's cleanup goes live (Task 5 Step 6), confirm in the schedule's first run that the task's `taskDefinitionArn` carries the pinned revision. Also observe once whether a placement failure (for example, no memory free) shows up as an email or as `TargetErrorCount` (unverified; the alert rules only see tasks that were created). (2026-11-23: implemented and reviewed; the first-run check waits for Task 5 Step 6.) (2026-11-24: Open Door's first scheduled run at 21:20 UTC ran `opendoor-cleanup:1`, the pinned revision, in group `scheduled`, and exited 0. Whether a placement failure emails or shows only as `TargetErrorCount` is still unobserved: it needs a real placement failure.)
 - [ ] **Step 4:** Confirm `docs/runbooks/incident.md`'s "AI spend spike" still says: "Set `/portfolio/<slug>/AI_MONTHLY_BUDGET_USD` to `0` and run `aws ecs update-service --cluster portfolio --service <slug> --force-new-deployment`" (written in Phase 2's runbooks), and that `docs/runbooks/patching.md`'s "Pause and resume the scheduled jobs" works against the real schedules. (2026-11-23: the incident runbook is confirmed; the pause script was read against the code but cannot run until a schedule exists.)
 - [x] **Step 5:** Run `npm test` and the synth. Expected: PASS. (2026-11-23: 14 files, 141 tests.)
 - [x] **Step 6: Stop (commit, and a `cdk diff` and deploy of `PortfolioApps` with OK).** No app is live yet, so no schedule deploys. (2026-11-23: committed in PR #8; the first diff showed the four deploy roles gaining `ssm:PutParameter` on `*-revision`; a later commit narrows that to the exact `cleanup-revision` on the three apps with a job, none for Packwright, and tightens the schedule role; `PortfolioApps` deployed from the branch and checked, with 0 schedules.)
@@ -208,10 +210,10 @@ The CI job sets `timeout-minutes: 55` (build, setup up to about 10 minutes, sett
 - [x] **Step 5: Live switch** (OK for each): in `portfolio-infra`, set `live: true` for `packwright` (commit), deploy `PortfolioApps` (alarm actions), then `PortfolioLongLived` (the DNS pair). `dig packwright.jameslittlefield.net` resolves to the load balancer. Run go-live check 12, the failover drill. (2026-11-23: PR #10; `PortfolioApps` then `PortfolioLongLived` deployed; DNS resolves to the load balancer. Drill: at desired count 0, Route 53 failed over to the fallback page after about 4.5 minutes and the alarm reached ALARM after about 9.5; at 1, DNS returned after about 1 minute and the alarm cleared after about 3.)
 - [x] **Step 6: GuardDuty's 30-day trial** (OK): (2026-11-23: skipped by James; recorded in the design's decisions log. Not repeated for the other apps.) `aws guardduty create-detector --enable --finding-publishing-frequency SIX_HOURS`. Note the end date in PLAN.md's to-do list.
 - [x] **Step 7: Budget on** (OK): set `/portfolio/packwright/AI_MONTHLY_BUDGET_USD` to `10` and force a new deployment. Then go-live check 13, by James. (2026-11-24: local development moved to a `dev` workspace key and the old `packwright-key` disabled first; budget `10`, rolling restart, status `available: true`. Check 11 ✅ (the Turnstile widget drew and passed). Check 13 ✅ (James, one photo read: the reservation settled below its hold, and the month and day totals match it).)
-- [ ] **Step 8:**
+- [x] **Step 8:** (2026-11-24: James added the connector in claude.ai with no sign-in; a check returned its failures, the checks it did not run, and its "what is not checked" notes. It connected without `MCP_ALLOWED_ORIGINS`, so no PR was needed.)
   - Hand-test the claude.ai connector against `https://packwright.jameslittlefield.net/mcp`. A check still returns its `declined` and `whatIsNotChecked` notes. If it sends an `Origin`, set `MCP_ALLOWED_ORIGINS` through a PR.
   - Update the Packwright row in `PLAN.md`.
-  - Tick Task 18 Step 12 of Packwright's plan in its next PR.
+  - Still open: tick Task 18 Step 12 of Packwright's plan in its next PR (the connector test passed 2026-11-24).
 
 ---
 
@@ -244,8 +246,8 @@ As Task 2, with these values, all from `open-door/docs/DEPLOY.md` ("The task def
 
 ### Task 5: Open Door goes live
 
-- [ ] **Step 1 (James): Secrets** under `/portfolio/opendoor/`, per its notes. The database passwords come from `openssl rand -hex 32` (no `/` or `+` inside a URL), and the keyring is one line `1:<openssl rand -base64 32>`. Set `AI_MONTHLY_BUDGET_USD` = `0`.
-- [ ] **Step 2: The database** (OK). Use a Session Manager shell on the server and the postgres container. Follow `open-door/docs/DEPLOY.md` "The database on the shared server" exactly:
+- [x] **Step 1 (James): Secrets** under `/portfolio/opendoor/`, per its notes. The database passwords come from `openssl rand -hex 32` (no `/` or `+` inside a URL), and the keyring is one line `1:<openssl rand -base64 32>`. Set `AI_MONTHLY_BUDGET_USD` = `0`. (2026-11-24: Claude created the three database URLs, the keyring and the IP hash key with `openssl` values that were never printed, and the budget at `0`, with James's OK. James created the Anthropic key in the Open Door workspace, and the Turnstile keys reuse the shared "portfolio apps" widget, because Open Door checks the token's hostname and action. All nine were checked by shape only.)
+- [x] **Step 2: The database** (OK). Use a Session Manager shell on the server and the postgres container. Follow `open-door/docs/DEPLOY.md` "The database on the shared server" exactly: (2026-11-24: James ran it in a Session Manager browser shell. The password went from SSM to the clipboard and into `read -rs`, and was never shown. The output was `CREATE ROLE`, `CREATE DATABASE`, `REVOKE`, `CREATE EXTENSION`.)
   - `SET log_statement = 'none'; SET log_min_error_statement = 'panic';`
   - then `scripts/image/postgres-open-door.sql`, with `OD_OWNER_PASSWORD` set from the same SSM value, never echoed. The script holds no secret, so it reaches the server by pasting it through a heredoc into `docker exec -i <container> psql ... -v ON_ERROR_STOP=1` (see the command below).
   - **The password's only path** (the server's role is denied `/portfolio/*`, and Run Command is not used: SSM documents do not support `SecureString` references, and a value passed in would stay in the command's stored parameters). On the laptop, copy the owner's password out of its URL: `aws ssm get-parameter --with-decryption --name /portfolio/opendoor/MIGRATION_DATABASE_URL --query Parameter.Value --output text | sed -E 's#^[^:]+://[^:]+:([^@]+)@.*#\1#' | tr -d '\n' | pbcopy`. In the Session Manager shell: `sudo -i` (so the variable reaches `docker`), `read -rs OD_OWNER_PASSWORD && export OD_OWNER_PASSWORD` (paste; nothing echoes), then `PG=$(docker ps --filter label=com.amazonaws.ecs.task-definition-family=postgres --format '{{.Names}}')` and `docker exec -i -e OD_OWNER_PASSWORD "$PG" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 172.17.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1'` with the two `SET` lines and the script on stdin, through a heredoc whose delimiter is **quoted** (`<<'SQL'`), so the shell never expands a backtick or `$` in the SQL (the script already has a backtick pair, and a later `DO $$ ... $$` block would be rewritten silently; psql's own `:'od_owner_password'` and `\getenv` still work, because psql substitutes them, not the shell). The full shape:
@@ -259,11 +261,11 @@ As Task 2, with these values, all from `open-door/docs/DEPLOY.md` ("The task def
 
     Then `unset OD_OWNER_PASSWORD`, `exit`, and clear the laptop's clipboard (`pbcopy </dev/null`).
   - **The superuser** logs in with `PGPASSWORD="$POSTGRES_PASSWORD"` inside the postgres container (psql does not read `POSTGRES_PASSWORD` itself).
-- [ ] **Step 3:** Repo settings, as Task 3 Step 2.
-- [ ] **Step 4: Release.** **At quiet hours (US evening or later; PLAN.md note):** the release PR into `main` with the eval waiver, merged by James. The deploy job runs, including the setup task.
-- [ ] **Step 5:** Go-live checks 1 to 11. Also confirm a `budget-sandbox` refusal tells the visitor they can start a new sandbox (PLAN.md note).
-- [ ] **Step 6:** `live: true` for `opendoor` (commit, run the revision check in Task 1's Interfaces, then deploy `PortfolioApps` and `PortfolioLongLived`). The cleanup schedule is created, pinned to the revision the release registered. Confirm the first run exits 0 (CloudWatch log `/portfolio/opendoor`) and run the Task 1 Step 3 check. Then check 12.
-- [ ] **Step 7:**
+- [x] **Step 3:** Repo settings, as Task 3 Step 2. (2026-11-24: the three variables and `production` were set and read back. The immutable OIDC subject was already on.)
+- [x] **Step 4: Release.** **At quiet hours (US evening or later; PLAN.md note):** the release PR into `main` with the eval waiver, merged by James. The deploy job runs, including the setup task. (2026-11-24: prep PR #132, then release PR #133 restating the waiver. Its `/code-review medium` raised 2 retry-resilience findings and 4 nits, listed for Open Door's backlog by James's choice. Merged as merge commit `e96fee4` and tagged `v0.9.0`. Deploy run 45481973868 ran setup 0001 to 0020, both logins and the handbook, then smoke 3/3, and recorded `cleanup-revision` 1.)
+- [x] **Step 5:** Go-live checks 1 to 11. Also confirm a `budget-sandbox` refusal tells the visitor they can start a new sandbox (PLAN.md note). (2026-11-24: 1, 2, 4, 5, 7, 8 (0 critical, 12 high in Debian base), 9 and 10 (opendoor 121.3 MiB of 512) passed at budget 0. Then, after live: 3 (carrier IP 174.230.4.4), 6, and 11 (real Turnstile, sandbox 201). The `budget-sandbox` text says "A new sandbox starts fresh" (read in `fixed_texts.py`, not triggered live).)
+- [x] **Step 6:** `live: true` for `opendoor` (commit, run the revision check in Task 1's Interfaces, then deploy `PortfolioApps` and `PortfolioLongLived`). The cleanup schedule is created, pinned to the revision the release registered. Confirm the first run exits 0 (CloudWatch log `/portfolio/opendoor`) and run the Task 1 Step 3 check. Then check 12. (2026-11-24: portfolio-infra PR #12. The revision check passed. PortfolioApps added the schedule and PortfolioLongLived added the DNS failover. Check 12: Health check Failure about 4.7 min, fallback page shown, alarm about 9 min, Packwright unaffected. Back on 1 task: healthy at about 1.3 min, DNS about 2 min, alarm OK about 3 min. A browser left connected to the fallback through the drill got 200 HTML on API paths afterward. Quitting the browser fixed it, and the fallback answering 503 is a follow-up.)
+- [x] **Step 7:** (2026-11-24: James moved local development to the `dev` workspace and disabled the old local key. Budget `20` plus a forced deployment gave `available: true`. Check 13: James's one question, on sick leave as Priya, was answered with citations §4.3 and CA-4.3, the AI mark, and the engine's balance. The log shows one guard call and three loop calls, all 200, and no settle warnings. The ledger query was skipped by James.)
   - Budget `20`, force a new deployment, then check 13.
   - Update the PLAN.md row.
 
@@ -271,7 +273,7 @@ As Task 2, with these values, all from `open-door/docs/DEPLOY.md` ("The task def
 
 ### Task 6: Resume IQ's deploy files (in `smart-resume-builder`)
 
-As Task 2, from `smart-resume-builder/docs/DEPLOYMENT.md`:
+As Task 4 (copy Open Door's `deploy.sh`, `smoke.sh` and CI `deploy` job; Task 2's test list still applies), from `smart-resume-builder/docs/DEPLOYMENT.md`:
 - **Families:**
   - `resumeiq-web`: container `resumeiq`, port 8000, 320/640, `stopTimeout` 120, user 1000.
   - `resumeiq-setup`: command `["python","manage.py","migrate","--noinput"]`.
@@ -312,7 +314,7 @@ As Task 2, from `smart-resume-builder/docs/DEPLOYMENT.md`:
 
 ### Task 8: Folio's deploy files (in `brand-content-studio`)
 
-As Task 2, from `brand-content-studio/docs/DEPLOY.md` ("ECS reference"):
+As Task 4 (copy Open Door's `deploy.sh`, `smoke.sh` and CI `deploy` job; Task 2's test list still applies), from `brand-content-studio/docs/DEPLOY.md` ("ECS reference"):
 - **`folio-web`:**
   - Container `folio`, port 8000, 512/1024, `stopTimeout` 30, user 10001.
   - Host volumes `/data/folio/storage` to `/app/storage`, and `/data/folio/chroma` to `/app/chroma`.
