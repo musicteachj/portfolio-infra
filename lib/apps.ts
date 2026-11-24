@@ -52,7 +52,7 @@ export const APPS: readonly AppSpec[] = [
     listenerPriority: 20,
     stateful: false,
     expensivePaths: ['^/api/audit/', '^/api/labels/(upc-a|ghs|us-food)/export/?$', '^/mcp/?$'],
-    live: false,
+    live: true, // 2026-11-23: deployed, go-live checks at budget 0 passed (Phase 3 Task 3)
     jobs: [],
   },
   {

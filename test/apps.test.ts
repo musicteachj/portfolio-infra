@@ -20,8 +20,8 @@ describe('apps', () => {
     expect(CONFIG.githubOwnerId).toBeGreaterThan(0)
   })
 
-  it('starts with no app live', () => {
-    expect(APPS.every((a) => !a.live)).toBe(true)
+  it('is live only for apps that have passed their go-live checks', () => {
+    expect(APPS.filter((a) => a.live).map((a) => a.slug)).toEqual(['packwright'])
   })
 
   it('every expensive path is a valid anchored regex of at most 200 characters, and there are at most 10 in all', () => {
