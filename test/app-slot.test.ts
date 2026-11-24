@@ -273,8 +273,11 @@ describe('AppSlot', () => {
   })
 
   it('alarms when it has no healthy host, but only emails once live', () => {
+    const noneLive = Template.fromStack(
+      new AppsStack(new cdk.App(), 'NoneLive', { env, apps: APPS.map((a) => ({ ...a, live: false })) }),
+    )
     const alarms = Object.values(
-      t.findResources('AWS::CloudWatch::Alarm', { Properties: { AlarmName: 'packwright-no-healthy-host' } }),
+      noneLive.findResources('AWS::CloudWatch::Alarm', { Properties: { AlarmName: 'packwright-no-healthy-host' } }),
     ) as any[]
     expect(alarms).toHaveLength(1)
     const p = alarms[0].Properties

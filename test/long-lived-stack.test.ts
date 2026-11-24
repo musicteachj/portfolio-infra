@@ -125,7 +125,7 @@ describe('LongLivedStack', () => {
   })
 
   it('creates no failover pair and reads nothing from Apps while no app is live', () => {
-    const t = build()
+    const t = build(APPS.map((a) => ({ ...a, live: false })))
     t.resourceCountIs('AWS::Route53::RecordSet', 0)
     t.resourceCountIs('AWS::Route53::HealthCheck', 0)
     const json = JSON.stringify(t.toJSON())
