@@ -301,6 +301,9 @@ As Task 4 (copy Open Door's `deploy.sh`, `smoke.sh` and CI `deploy` job; Task 2'
   - `GET /api/demo/status` returns 200 with `"demo_mode":true`.
 - **Before the release:** `main` holds no app today, so this repo's release is the merge of `dev` into `main` (design 3), with its own CLAUDE.md flow.
 
+- [x] **Steps 1 to 4 (as Task 2):** the tests, then the files, then the checks. (2026-11-24: on branch `feat/ecs-deploy-files`, uncommitted. Copied from Open Door's `origin/dev` after PR #134: `deploy.sh` differs only in one header comment, and `head-of-main.sh` is byte-identical. `smoke.sh` keeps Open Door's timing rules, and its checks gained a method and an expected status for the login 404. The 68 deploy tests are in `server/tests/test_deploy.py` (pytest, so CI's server job runs them). The full server suite has 538 tests. actionlint 1.7.12 and shellcheck 0.11.0 are clean. Calls made: the web container's health check is `/health`, the setup gets 256 MiB, all three task definitions share one environment and one secrets list (settings refuse to start in production demo mode without both Turnstile keys), and the workflow's own cancel is limited to pull requests. The task review passed with 5 minor findings: 3 fixed, 2 left. `docs/DEPLOYMENT.md` now has the site key and the budget in SSM, with the budget starting at 0.)
+- [x] **Step 5: Stop (commit, then push and PR into `dev`, each with OK).** (2026-11-24: commit fc7610b, Resume IQ PR #50 into `dev`, waiting for James's review and merge.)
+
 ---
 
 ### Task 7: Resume IQ goes live
