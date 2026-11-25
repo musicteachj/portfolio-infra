@@ -245,7 +245,7 @@ After the rewrite has launched, enable each "Live demo" link in `my-portfolio/ap
 - [x] Set the Anthropic organization spend limit (Phase 2). Done 2026-11-23: workspace limits and alerts set, all on global routing; organization limit $200 for November.
 - [ ] On 2026-12-01, lower the Anthropic organization limit to $70 (notifications about $50 and $65).
 - [ ] Fix the two flaky e2e tests in `my-portfolio` (`section-nav` keyboard focus to the Contact heading; `contact` "a send in flight survives a visit..." element outside the viewport). Each failed a `main` run on 2026-11-23.
-- [ ] Before each app goes live: move local development to a key in the Anthropic `dev` workspace, then disable the old key in that app's workspace. Packwright and Open Door done 2026-11-24 (their old local keys disabled); Resume IQ (live since 2026-11-25, not yet confirmed) and Folio to go.
+- [ ] Before each app goes live: move local development to a key in the Anthropic `dev` workspace, then disable the old key in that app's workspace. Packwright and Open Door done 2026-11-24, Resume IQ 2026-11-25 (their old local keys disabled); Folio to go.
 - [x] Decide on GuardDuty. Skipped (James, 2026-11-23); see the design's decisions log.
 - [ ] Re-record videos after deployment (after Phase 3). This includes Open Door's walkthrough, which still describes the old stale-card behavior.
 
