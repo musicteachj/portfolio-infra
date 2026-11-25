@@ -66,7 +66,7 @@ export const APPS: readonly AppSpec[] = [
     listenerPriority: 30,
     stateful: false,
     expensivePaths: ['^/api/ai/', '^/api/demo/start/?$'],
-    live: false,
+    live: true, // 2026-11-25: deployed (1.0.0), go-live checks 1 to 13 passed (Phase 3 Task 7)
     jobs: [{ name: 'cleanup', memoryNote: '256 MiB, a full Django process (the design allows 128 to 256)' }],
   },
   {
