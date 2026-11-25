@@ -24,7 +24,7 @@ Update the row for your piece at the end of every session: what's done, what's n
 | 1 | Folio local readiness | `brand-content-studio/docs/superpowers/plans/2026-11-19-demo-sessions-and-deploy-readiness.md` | Done: merged into `dev` (PR #86, 2026-11-21) after an independent review. Deploy notes in `brand-content-studio/docs/DEPLOY.md` | 2026-11-21 |
 | 2 | AWS foundation (CDK in this repo) | `docs/plans/2026-11-22-phase-2-aws-foundation.md` | Tasks 1 to 13 done. All three stacks deployed and checked (2026-11-22), reboot drill passed, PostgreSQL 17 healthy, alerts confirmed. The portfolio site deploys through GitHub OIDC with James's approval; the old key, its user, and three secrets are deleted (2026-11-23). Runbooks merged. Anthropic workspaces, limits, and alerts set. Left for Phase 3 go-live: Cloudflare Turnstile, MongoDB Atlas, the OpenAI limit, and each app's keys. Follow-up in `my-portfolio`: two flaky e2e tests | 2026-11-23 |
 | 3 | Deploy each app, go-live checks | `docs/plans/2026-11-22-phase-3-deploy-and-go-live.md` | **Packwright is live** (2026-11-24, budget $10) and **Open Door is live** at opendoor.jameslittlefield.net (2026-11-24, v0.9.0, budget $20). Every go-live check passed for both (Open Door: memory 121.3 MiB of 512, failover about 4.7 minutes to the fallback page and about 2 back, first hourly cleanup exited 0 on the pinned revision). Tasks 1 to 5 done; Task 1's placement-failure observation still needs a real failure. Follow-ups: the CloudFront fallback answers 503 on `/api/*` (done in this change); Packwright's head-of-main guard is done (its 2026-11-24 release, run 45509428301), but it still lacks the stop-code rule and the 1-second minimum smoke delay (in progress, its own PR); Open Door's follow-up is PR #134; its release review's six findings go to its backlog. **Resume IQ's deploy files (Task 6 Steps 1 to 4) are done and reviewed**: Resume IQ PR #50 into `dev` (commit fc7610b; 68 deploy tests, 538 server tests, actionlint and shellcheck clean). Next: James reviews and merges PR #50. Then Task 7: James creates the secrets under `/portfolio/resumeiq/` with the budget at 0, then the database role, the repo settings, and the release | 2026-11-24 |
-| 4 | Portfolio links, then the resume goes out | `my-portfolio` (after its rewrite launches) | Not started | 2026-11-19 |
+| 4 | Portfolio links, then the resume goes out | `my-portfolio` (after its rewrite launches) | **Open Door and Packwright done** (deployed 2026-11-24, `my-portfolio` PRs #83 and #84): their Live demo and Code links are on, every project names the 5.5 model it runs, and their stale lines from design 5.8 are fixed. The site's `/resume.pdf` is the new resume, linking to both apps. The rewrite, Open Door, and Packwright are all live, so the resume can go out. Next: Resume IQ's and Folio's links and copy at their launch (checklist under Phase 4) | 2026-11-24 |
 
 The portfolio rewrite (`my-portfolio`, branch `nuxt-rewrite`) launches on its own track, with its own Phase 6 and 7 plans. It isn't tracked here.
 
@@ -228,6 +228,14 @@ For each app, in order (Packwright, Open Door, Resume IQ, Folio):
 ## Phase 4: portfolio links
 
 After the rewrite has launched, enable each "Live demo" link in `my-portfolio/app/data/projects.ts` and fix the stale copy (design 5.8). The resume goes out once the rewrite, Open Door, and Packwright are live and have passed their checks.
+
+- [x] Open Door: Live demo and Code links on; infra line "ECS on EC2" (2026-11-24).
+- [x] Packwright: Live demo and Code links on; Opus 5.5; infra line "ECS on EC2"; data line MongoDB Atlas; the public `/mcp` server named; the cost stat is now the $0.11 cap per photo read, replacing the Opus 5 figure of $0.13 (2026-11-24).
+- [x] Every project names the 5.5 model it runs, Folio's and Resume IQ's included (2026-11-24).
+- [x] The site's `/resume.pdf` is the new resume. Its project links go to opendoor.jameslittlefield.net and packwright.jameslittlefield.net, which become permanent once the resume is sent (design 3).
+- [ ] Resume IQ at its launch: Live demo and Code links, "PostgreSQL 15" to 17, the infra line ("ECS Fargate, RDS, Secrets Manager" is out of date), the "50 AI calls per user per month" stat, and the demo-mode note.
+- [ ] Folio at its launch: Live demo and Code links, and the demo-mode note.
+- [ ] Videos: the Video links stay off until the videos are re-recorded (see James's to-do list).
 
 ## James's to-do list (outside the code)
 
