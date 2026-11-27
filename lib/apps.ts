@@ -83,7 +83,7 @@ export const APPS: readonly AppSpec[] = [
       '^/api/workspaces/[^/]+/(generate/|templates/[^/]+/(ai-fill|fill-from-document)/?$|brand/extract/?$)',
       '^/api/auth/demo-login/?$',
     ],
-    live: true, // 2026-11-26: deployed (1.0.0), go-live checks in progress (Phase 3 Task 9)
+    live: true, // 2026-11-26: deployed (1.0.0), go-live checks 1 to 12 passed, 13 waits on its ledger row (Phase 3 Task 9)
     jobs: [{ name: 'cleanup', memoryNote: '128 MiB' }],
   },
 ]
