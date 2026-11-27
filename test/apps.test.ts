@@ -20,7 +20,7 @@ describe('apps', () => {
     expect(CONFIG.githubOwnerId).toBeGreaterThan(0)
   })
 
-  it('is live only for apps that have passed their go-live checks', () => {
+  it('is live only for apps that are deployed and switched on', () => {
     expect(APPS.filter((a) => a.live).map((a) => a.slug)).toEqual(['opendoor', 'packwright', 'resumeiq', 'folio'])
   })
 
