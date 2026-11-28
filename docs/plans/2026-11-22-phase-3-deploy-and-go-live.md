@@ -374,12 +374,12 @@ Dates and times in this task are UTC.
 
 ### Task 10: Wrap-up (`portfolio-infra`)
 
-- [ ] **Step 1:** Run every app's go-live list once more on the final state. Confirm all four alarms are `OK`, and that the AWS budget's forecast is near the design's $72 hosting estimate.
-- [ ] **Step 2:** Update `PLAN.md`:
+- [x] **Step 1:** Run every app's go-live list once more on the final state. Confirm all four alarms are `OK`, and that the AWS budget's forecast is near the design's $72 hosting estimate. (2026-11-27 and 28 UTC, on `opendoor-web:1`, `packwright-web:3`, `resumeiq-web:1` and `folio-web:1`, all four with live AI available. Rerun on all four: 1 ✅ (smoke 3/3, 3/3, 4/4, 3/3 through the load balancer), 5 ✅ (`POST /api/auth/login` 404 everywhere; `/docs`, `/redoc` and `/openapi.json` are 404 or the app's own page, never API docs), 7 ✅ (CSP with `challenges.cloudflare.com`, HSTS, `nosniff`, and frame protection: `frame-ancestors 'none'`, or `X-Frame-Options: SAMEORIGIN` on Packwright), 8 ✅ (0 critical in each deployed image's scan), 9 ✅ (a dummy token gets 403 from each bot check; Open Door's needs its own `Origin`, or its same-origin guard answers first). Checks 3, 6, 11, 12 and 13 keep their recorded results: rerunning them needs James's phone or browser, an outage, or paid AI calls. Folio's check 13 ledger row is skipped by James's choice, as for Open Door. All 13 alarms `OK`. **Cost** (two Cost Explorer calls, James's OK): since the stacks went up, AWS runs about $2.20 a day (2026-11-23 to 27), about $66 a month, under the design's $72. November's total will be about $55, because the month started on other spend (about $2.16 a day to 2026-11-16, then $0.78 a day until the stacks went up). By service for November so far: load balancing $14.58, VPC (public IPv4) $10.87, ECS $9.39, CloudWatch $8.25, EC2 $4.48, WAF $1.33, the rest under $1 each. **Memory** (check 10, `docker stats` by James, 2026-11-28): folio 179.3 MiB of 1 GiB, resumeiq 120.3 of 640, packwright 134.6 of 768, opendoor 137.7 of 512, postgres 117.7 of 512, and the ECS agent 77.4.)
+- [x] **Step 2:** Update `PLAN.md`: (2026-11-28: done.)
   - Phase 3 done.
   - Phase 4 ready: the portfolio links, which come after the rewrite launches.
   - Each app's measured memory, for tuning reservations later.
-- [ ] **Step 3: Stop (commit).**
+- [x] **Step 3: Stop (commit).** (2026-11-28: committed with James's OK on branch `phase-3-wrap-up`.)
 
 ## Calls made in this plan (for James to check)
 
