@@ -43,9 +43,10 @@ describe('AppsStack', () => {
 
   it('reads the alerts topic from SSM and sends every alarm to it', () => {
     const { t } = build()
-    // The four no-healthy-host alarms stay silent until their app is live (see app-slot.test.ts).
+    // Each app's no-healthy-host, target-5xx, and log-line alarms stay silent until it is live
+    // (see app-slot.test.ts).
     const alarms = Object.values(t.findResources('AWS::CloudWatch::Alarm')).filter(
-      (a: any) => !String(a.Properties.AlarmName).endsWith('-no-healthy-host'),
+      (a: any) => !/-(no-healthy-host|target-5xx|sandbox-day-limit)$/.test(String(a.Properties.AlarmName)),
     )
     expect(alarms.length).toBe(8)
     const params = t.toJSON().Parameters as Record<string, { Default?: string }>

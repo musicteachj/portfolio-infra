@@ -18,6 +18,10 @@ export interface AppSpec {
   // Scheduled jobs, run hourly as the task definition family `<slug>-<name>`. memoryNote is
   // descriptive only: the real limit is in the app's task definition.
   jobs: { name: 'cleanup'; memoryNote: string }[]
+  // Alarms on a fixed log line the app writes, matched word for word in the JSON `message` field.
+  // Each becomes the alarm `<slug>-<name>`, emailed (once live) when the line appears at all in five
+  // minutes. The app's own tests pin the words, since changing them breaks the filter.
+  logAlarms?: { name: string; message: string; description: string }[]
 }
 
 const DOMAIN = 'jameslittlefield.net'
@@ -40,6 +44,14 @@ export const APPS: readonly AppSpec[] = [
     expensivePaths: ['^/api/v1/sandboxes/?$', '^/api/v1/assistant/conversations/[^/]+/turns/?$'],
     live: true, // 2026-11-24: deployed (v0.9.0), go-live checks at budget 0 passed (Phase 3 Task 5)
     jobs: [{ name: 'cleanup', memoryNote: '128 MiB' }],
+    logAlarms: [
+      {
+        // apps/api/app/modules/sandbox/routes.py, DAY_LIMIT_LOG_MESSAGE
+        name: 'sandbox-day-limit',
+        message: 'Sandbox day limit reached',
+        description: "The day's 1,000 sandbox starts are used up: new visitors are turned away until midnight UTC",
+      },
+    ],
   },
   {
     slug: 'packwright',

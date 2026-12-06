@@ -311,9 +311,73 @@ describe('AppSlot', () => {
       alerts,
       oidcProviderArn: OIDC,
     })
-    Template.fromStack(s).hasResourceProperties('AWS::CloudWatch::Alarm', {
-      AlarmName: 'packwright-no-healthy-host',
-      AlarmActions: [{ Ref: Match.stringLikeRegexp('^Alerts') }],
+    const live = Template.fromStack(s)
+    for (const name of ['packwright-no-healthy-host', 'packwright-target-5xx']) {
+      live.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: name,
+        AlarmActions: [{ Ref: Match.stringLikeRegexp('^Alerts') }],
+      })
+    }
+  })
+
+  it("alarms on a run of the app's own 5xx answers, but only emails once live", () => {
+    const noneLive = Template.fromStack(
+      new AppsStack(new cdk.App(), 'NoneLive', { env, apps: APPS.map((a) => ({ ...a, live: false })) }),
+    )
+    for (const app of APPS) {
+      const alarms = Object.values(
+        noneLive.findResources('AWS::CloudWatch::Alarm', { Properties: { AlarmName: `${app.slug}-target-5xx` } }),
+      ) as any[]
+      expect(alarms).toHaveLength(1)
+      const p = alarms[0].Properties
+      expect(p).toMatchObject({
+        Namespace: 'AWS/ApplicationELB',
+        MetricName: 'HTTPCode_Target_5XX_Count',
+        Statistic: 'Sum',
+        Period: 300,
+        EvaluationPeriods: 2,
+        DatapointsToAlarm: 2,
+        ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+        Threshold: 10,
+        TreatMissingData: 'notBreaching',
+      })
+      // Per app: the target group, not the whole load balancer.
+      expect(p.Dimensions.map((d: any) => d.Name).sort()).toEqual(['LoadBalancer', 'TargetGroup'])
+      expect(p.AlarmActions).toBeUndefined()
+    }
+  })
+
+  it("alarms on Open Door's day-limit log line, matched word for word, but only emails once live", () => {
+    const noneLive = Template.fromStack(
+      new AppsStack(new cdk.App(), 'NoneLive', { env, apps: APPS.map((a) => ({ ...a, live: false })) }),
+    )
+    noneLive.hasResourceProperties('AWS::Logs::MetricFilter', {
+      LogGroupName: Match.objectLike({ Ref: Match.stringLikeRegexp('LogGroup') }),
+      FilterPattern: '{ $.message = "Sandbox day limit reached" }',
+      MetricTransformations: [
+        { MetricNamespace: 'Portfolio/opendoor', MetricName: 'SandboxDayLimit', MetricValue: '1' },
+      ],
+    })
+    noneLive.resourceCountIs('AWS::Logs::MetricFilter', 1)
+    const alarms = Object.values(
+      noneLive.findResources('AWS::CloudWatch::Alarm', { Properties: { AlarmName: 'opendoor-sandbox-day-limit' } }),
+    ) as any[]
+    expect(alarms).toHaveLength(1)
+    expect(alarms[0].Properties).toMatchObject({
+      Namespace: 'Portfolio/opendoor',
+      MetricName: 'SandboxDayLimit',
+      Statistic: 'Sum',
+      Period: 300,
+      EvaluationPeriods: 1,
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+      Threshold: 1,
+      TreatMissingData: 'notBreaching',
+    })
+    expect(alarms[0].Properties.AlarmActions).toBeUndefined()
+
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'opendoor-sandbox-day-limit',
+      AlarmActions: Match.anyValue(),
     })
   })
 

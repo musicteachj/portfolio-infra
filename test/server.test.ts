@@ -153,9 +153,10 @@ describe('Server', () => {
 
   it('alarms on the server', () => {
     const t = build()
-    // Six server alarms, the four silent no-healthy-host alarms (see app-slot.test.ts),
-    // and the two job and load balancer alarms (see apps-stack.test.ts).
-    t.resourceCountIs('AWS::CloudWatch::Alarm', 12)
+    // Six server alarms, the four silent no-healthy-host and four silent target-5xx alarms and
+    // Open Door's silent sandbox-day-limit alarm (see app-slot.test.ts), and the two job and load
+    // balancer alarms (see apps-stack.test.ts).
+    t.resourceCountIs('AWS::CloudWatch::Alarm', 17)
     alarmWith(t, 'StatusCheckFailed_System', {
       Namespace: 'AWS/EC2',
       Statistic: 'Maximum',

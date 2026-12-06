@@ -24,7 +24,7 @@ export interface AppSlotProps {
 }
 
 // Everything one app needs before its first deploy: an image repository, logs, roles, a route
-// from its host, and a no-healthy-host alarm. The deploy workflow registers task definitions and
+// from its host, a no-healthy-host alarm, an alarm on its own 5xx answers, and any log-line alarms. The deploy workflow registers task definitions and
 // the service outside CDK, so nothing here is granted automatically: every permission is written out.
 export class AppSlot extends Construct {
   public readonly repository: ecr.Repository
@@ -34,6 +34,8 @@ export class AppSlot extends Construct {
   public readonly deployRole: iam.Role
   public readonly targetGroup: elbv2.ApplicationTargetGroup
   public readonly noHealthyHostAlarm: cloudwatch.Alarm
+  public readonly target5xxAlarm: cloudwatch.Alarm
+  public readonly logAlarms: cloudwatch.Alarm[]
 
   constructor(scope: Construct, id: string, props: AppSlotProps) {
     super(scope, id)
@@ -229,7 +231,56 @@ export class AppSlot extends Construct {
       comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
       treatMissingData: cloudwatch.TreatMissingData.BREACHING,
     })
+
+    // The app's own 5xx answers, which `portfolio-alb-5xx` doesn't see (it counts only the load
+    // balancer's). Ten or more in each of two 5-minute periods: a run of failures a visitor would
+    // notice, not one bad request. No traffic is no data, which is fine.
+    this.target5xxAlarm = new cloudwatch.Alarm(this, 'Target5xx', {
+      alarmName: `${slug}-target-5xx`,
+      alarmDescription: `${app.host} is answering with 5xx errors`,
+      metric: this.targetGroup.metrics.httpCodeTarget(elbv2.HttpCodeTarget.TARGET_5XX_COUNT, {
+        statistic: 'Sum',
+        period: cdk.Duration.minutes(5),
+      }),
+      threshold: 10,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 2,
+      datapointsToAlarm: 2,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    })
+
+    // A fixed line the app logs, counted by a filter on the JSON `message` field. Any one in five
+    // minutes alarms; no line is no data, which is fine.
+    this.logAlarms = (app.logAlarms ?? []).map((spec) => {
+      const metricName = spec.name
+        .split('-')
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join('')
+      const filter = new logs.MetricFilter(this, `LogFilter-${spec.name}`, {
+        logGroup: this.logGroup,
+        filterPattern: logs.FilterPattern.stringValue('$.message', '=', spec.message),
+        metricNamespace: `Portfolio/${slug}`,
+        metricName,
+        metricValue: '1',
+      })
+      return new cloudwatch.Alarm(this, `LogAlarm-${spec.name}`, {
+        alarmName: `${slug}-${spec.name}`,
+        alarmDescription: spec.description,
+        metric: filter.metric({ statistic: 'Sum', period: cdk.Duration.minutes(5) }),
+        threshold: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 1,
+        datapointsToAlarm: 1,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      })
+    })
+
     // Email only once the app is live, so building the slot does not page anyone.
-    if (app.live) this.noHealthyHostAlarm.addAlarmAction(new cwActions.SnsAction(props.alerts))
+    if (app.live) {
+      const email = new cwActions.SnsAction(props.alerts)
+      this.noHealthyHostAlarm.addAlarmAction(email)
+      this.target5xxAlarm.addAlarmAction(email)
+      for (const alarm of this.logAlarms) alarm.addAlarmAction(email)
+    }
   }
 }
