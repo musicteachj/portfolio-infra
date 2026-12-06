@@ -65,7 +65,8 @@ detached while in use:
    gives `available`.
 
 The ALB's access-log bucket is kept and empties itself in 14 days; delete it by hand after that.
-While Apps is gone, each live app's `<slug>-no-healthy-host` alarm is gone too, and its Route 53
+While Apps is gone, each live app's `<slug>-no-healthy-host` and `<slug>-target-5xx` alarms are gone
+too, and its Route 53
 health check points at a missing alarm. Whether Route 53 then serves the fallback is not yet
 observed; check `aws route53 get-health-check-status --health-check-id <id>` and `dig <slug>.jameslittlefield.net`.
 

@@ -132,6 +132,8 @@ health checks.
 |---|---|---|
 | `<slug>-no-healthy-host` | No healthy task behind that app (live apps only); drives failover | `aws ecs describe-services --cluster portfolio --services <slug> --query 'services[0].events[:5].message'` |
 | `portfolio-alb-5xx` | The load balancer itself returns 5xx | Is the server up? Then target health (below) |
+| `<slug>-target-5xx` | That app answered 10 or more 5xx in each of two 5-minute periods (live apps only); the app is up but failing | `aws logs tail /portfolio/<slug> --since 15m --filter-pattern ERROR` |
+| `opendoor-sandbox-day-limit` | Open Door's 1,000 sandbox starts for the UTC day are used up; new visitors see "come back tomorrow" until midnight UTC, existing sandboxes keep working | Is it one actor? `aws logs tail /portfolio/opendoor --since 1h --filter-pattern '"POST /api/v1/sandboxes"'`, then the WAF's blocked requests |
 | `portfolio-server-status-check-system` | AWS host fault; EC2 recovers the instance | The checks in `patching.md` |
 | `portfolio-server-status-check-instance` | The OS is unresponsive; EC2 reboots it | The checks in `patching.md` |
 | `portfolio-server-cpu-credits-low` | Under 100 credits (standard credits) | Expected for about 4 hours after a new instance. Otherwise `sudo docker stats --no-stream` |
