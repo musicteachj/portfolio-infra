@@ -428,6 +428,7 @@ On a busy day, most visitors will see the free path once the day's allowance is 
     - creates each app's database owned by its own non-superuser role (Open Door's role gets `CREATEROLE` for its bootstrap);
     - revokes `CONNECT` from `PUBLIC` on both databases.
   - Neither app's runtime login is a superuser, so Open Door's row-level security holds.
+  - **Connection budget** (checked on the server 2026-12-09, for Resume IQ 1.2.0): `max_connections` 100 and `superuser_reserved_connections` 3 (the defaults; the service sets neither), so the two apps share 97, with no per-database or per-role limit. Open Door: up to 15 per task (SQLAlchemy's default pool, 5 plus 10 overflow), 30 during its deploy, and its hourly cleanup up to 15 more. Resume IQ: up to 24 per task (16 Django connections plus 8 for tailoring streams), 48 during its deploy, plus its setup and cleanup tasks. A Resume IQ deploy peaks near 80; Resume IQ and Open Door deploying at the same time could reach about 96, so **never run their deploys at the same time**. Packwright and Folio use MongoDB and don't count.
 - **MongoDB Atlas (existing M0 cluster):**
   - One database and one user per app (Packwright and Folio).
   - Before go-live, remove old users and network entries, then allow only the Elastic IP (plus James's IP if he wants).
